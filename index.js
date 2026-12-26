@@ -54,14 +54,13 @@ class FinderError extends Error {
  * Full-text FTS is optional in DSH profiles, so this keeps its own in-memory
  * message-text cache built from each session's current surface.
  * @param {object} ctx - Host context carrying an optional sessionQuery service.
- * @returns {{handle: Function, search: Function, refresh: Function}} Search engine.
+ * @returns {{handle: Function, dispose: Function}} Search engine.
  */
 export function createSessionFinder(ctx, options = {}) {
   const docsBySession = new Map()
   const recordsById = new Map()
   const titles = new Map()
   const titleFetchedAt = new Map()
-  const indexedSeq = new Map()
   const liveMeta = new Map()
   const docRevision = new Map()
   const optionalLoaded = new Set()
@@ -194,15 +193,6 @@ export function createSessionFinder(ctx, options = {}) {
     } catch (error) {
       console.warn('[session-finder] could not write index cache:', error)
     }
-  }
-
-  async function flushCache() {
-    if (cachePath === null) return
-    if (cacheTimer !== null) {
-      clearTimeout(cacheTimer)
-      cacheTimer = null
-    }
-    await enqueueCacheWrite()
   }
 
   function dispose() {
@@ -360,18 +350,6 @@ export function createSessionFinder(ctx, options = {}) {
     }
   }
 
-  async function refresh(signal) {
-    const query = queryService()
-    if (query === undefined) throw new FinderError('unavailable', 'sessionQuery is not mounted.')
-    await ensureCorpus(query, signal, null)
-    await ensureTitles(query, [...recordsById.keys()], signal)
-    return {
-      sessions: recordsById.size,
-      docs: [...docsBySession.values()].reduce((total, docs) => total + docs.length, 0),
-      skippedSessions,
-    }
-  }
-
   async function warm(signal) {
     const started = performance.now()
     const query = queryService()
@@ -440,7 +418,6 @@ export function createSessionFinder(ctx, options = {}) {
       docsBySession.delete(id)
       titles.delete(id)
       titleFetchedAt.delete(id)
-      indexedSeq.delete(id)
       liveMeta.delete(id)
       docRevision.delete(id)
       optionalLoaded.delete(id)
@@ -515,7 +492,6 @@ export function createSessionFinder(ctx, options = {}) {
             }
             optionalLoaded.add(id)
             docRevision.set(id, revisions?.get(id) ?? null)
-            indexedSeq.set(id, liveSeq)
             liveMeta.set(id, { seq: liveSeq, replaceGeneration })
             stats.liveReads += 1
             changed = true
@@ -536,9 +512,6 @@ export function createSessionFinder(ctx, options = {}) {
             if (toolNames.size > 0) toolNamesBySession.set(id, toolNames)
             if (includeOptional) optionalLoaded.add(id)
             docRevision.set(id, revisions?.get(id) ?? null)
-            const capturedThrough = Number(surface.capturedThroughSeq ?? NaN)
-            if (Number.isFinite(capturedThrough)) indexedSeq.set(id, capturedThrough + 1)
-            else indexedSeq.delete(id)
             liveMeta.delete(id)
             stats.surfaceReads += 1
             changed = true
@@ -667,7 +640,7 @@ export function createSessionFinder(ctx, options = {}) {
       left.name.localeCompare(right.name) || left.cwd.localeCompare(right.cwd))
   }
 
-  return { handle, search, refresh, warm, flushCache, dispose }
+  return { handle, dispose }
 }
 
 function failure(code, message, details = {}) {
@@ -736,7 +709,6 @@ function parseRequest(payload) {
   const plainNormalizedQuery = normalizeQuery(plainQuery) || normalizedQuery
   const hasMarkdownFormatting = terms.some(term => term.formatted)
   return {
-    query: String(query).replace(/\s+/gu, ' ').trim(),
     normalizedQuery,
     terms,
     plainQuery,
@@ -869,8 +841,6 @@ function toStoredDoc(doc) {
     kind: doc.kind,
     role: doc.role,
     text: doc.text,
-    toolName: doc.toolName,
-    toolKind: doc.toolKind,
   }
 }
 
@@ -1034,43 +1004,6 @@ export function countOccurrences(haystack, needle) {
     from = index + Math.max(needle.length, 1)
   }
   return count
-}
-
-/**
- * Build a short excerpt around the first literal query match.
- * @param {string} text - Original message text.
- * @param {string} rawQuery - User-visible phrase, before case folding.
- * @param {number} maxChars - Maximum excerpt length in Unicode code points.
- * @param {boolean} collapse - Collapse whitespace for a one-line result snippet.
- * @returns {string} Excerpt with ellipses where content was clipped.
- */
-export function buildExcerpt(text, rawQuery, maxChars = 200, collapse = true) {
-  const raw = String(text ?? '')
-  if (raw === '') return ''
-  const pattern = rawQuery.trim().split(/\s+/u).filter(Boolean).map(escapeRegExp).join('\\s+')
-  let match = null
-  if (pattern !== '') {
-    try {
-      match = new RegExp(pattern, 'iu').exec(raw)
-    } catch {
-      match = null
-    }
-  }
-  const chars = Array.from(raw)
-  const matchStart = match === null ? 0 : Array.from(raw.slice(0, match.index)).length
-  const matchLength = match === null ? 0 : Array.from(match[0]).length
-  const limit = Math.max(40, maxChars)
-  const contextBefore = Math.min(60, Math.floor(limit * 0.35))
-  let start = match === null ? 0 : Math.max(0, matchStart - contextBefore)
-  let end = Math.min(chars.length, start + limit)
-  if (match !== null && matchStart + matchLength > end) {
-    end = Math.min(chars.length, matchStart + matchLength)
-    start = Math.max(0, end - limit)
-  }
-  let excerpt = chars.slice(start, end).join('')
-  if (collapse) excerpt = excerpt.replace(/\s+/gu, ' ').trim()
-  else excerpt = excerpt.trim()
-  return `${start > 0 ? '…' : ''}${excerpt}${end < chars.length ? '…' : ''}`
 }
 
 function termPattern(term) {

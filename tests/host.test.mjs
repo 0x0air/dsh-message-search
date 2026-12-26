@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  buildExcerpt,
   countOccurrences,
   createSessionFinder,
   inject as hostInject,
@@ -17,6 +16,7 @@ import {
 
 const OWNER = { principal: { kind: 'owner' } }
 const OTHER = { principal: { kind: 'guest' } }
+const waitForCacheWrite = () => new Promise(resolve => setTimeout(resolve, 400))
 
 test('declares both connection and webServer for its RPC channel', () => {
   assert.ok(hostInject.includes('connection'))
@@ -353,16 +353,9 @@ test('handles missing sessions and a missing query service', async () => {
   assert.equal(unavailable.error.code, 'unavailable')
 })
 
-test('excerpt and occurrence helpers are literal, bounded, and Unicode-aware', () => {
+test('occurrence helper is literal and bounded', () => {
   assert.equal(countOccurrences('aaaaa', 'aa'), 2)
   assert.equal(countOccurrences('abc', ''), 0)
-  const text = '前'.repeat(80) + '搜索关键词' + '后'.repeat(120)
-  const excerpt = buildExcerpt(text, '搜索关键词', 60, true)
-  assert.ok(excerpt.startsWith('…'))
-  assert.ok(excerpt.endsWith('…'))
-  assert.ok(excerpt.includes('搜索关键词'))
-  assert.ok(Array.from(excerpt).length <= 62)
-  assert.equal(buildExcerpt('a\n\n b', 'b', 80, false), 'a\n\n b')
 })
 
 test('parses AND terms, quoted phrases, and Markdown-aware terms', () => {
@@ -541,8 +534,8 @@ test('keeps optional content out of the cache and reloads it on demand', async (
   let second
   try {
     const first = makeFinder()
-    await first.warm()
-    await first.flushCache()
+    await first.handle('warm', {}, undefined, OWNER)
+    await waitForCacheWrite()
     first.dispose()
     const persisted = JSON.parse(await readFile(cachePath, 'utf8'))
     const persistedDocs = Object.values(persisted.sessions).flatMap(entry => entry.docs)
@@ -564,8 +557,8 @@ test('keeps optional content out of the cache and reloads it on demand', async (
     await writeFile(cachePath, JSON.stringify(persisted), 'utf8')
 
     second = makeFinder()
-    await second.warm()
-    await second.flushCache()
+    await second.handle('warm', {}, undefined, OWNER)
+    await waitForCacheWrite()
     const sanitized = JSON.parse(await readFile(cachePath, 'utf8'))
     assert.equal(
       Object.values(sanitized.sessions).flatMap(entry => entry.docs).some(doc => doc.kind !== 'message'),
@@ -588,7 +581,7 @@ test('keeps optional content out of the cache and reloads it on demand', async (
       [...new Set(found.value.items.map(item => item.docKind))].sort(),
       ['file', 'message', 'reasoning', 'tool'],
     )
-    await second.flushCache()
+    await waitForCacheWrite()
     const afterSearch = JSON.parse(await readFile(cachePath, 'utf8'))
     assert.equal(
       Object.values(afterSearch.sessions).flatMap(entry => entry.docs).some(doc => doc.kind !== 'message'),
@@ -633,13 +626,13 @@ test('persists the index and reuses it until the persistence revision changes', 
   }, { cachePath })
   try {
     const first = makeFinder()
-    await first.warm()
-    await first.flushCache()
+    await first.handle('warm', {}, undefined, OWNER)
+    await waitForCacheWrite()
     first.dispose()
     assert.equal(counts.surface, 2)
     const second = makeFinder()
-    const warmed = await second.warm()
-    assert.equal(warmed.ready, true)
+    const warmed = await second.handle('warm', {}, undefined, OWNER)
+    assert.equal(warmed.value.ready, true)
     assert.equal(counts.surface, 2, 'cache should avoid surface reads')
     const found = await second.handle('search', { query: '搜索' }, undefined, OWNER)
     assert.equal(found.value.total, 2)
@@ -647,7 +640,7 @@ test('persists the index and reuses it until the persistence revision changes', 
 
     revisions.set('session-1', 'rev-2')
     const third = makeFinder()
-    await third.warm()
+    await third.handle('warm', {}, undefined, OWNER)
     assert.equal(counts.surface, 3, 'only the changed session is re-read')
     third.dispose()
   } finally {

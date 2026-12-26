@@ -60,8 +60,6 @@ window.__ModuleLoader__.load({
       time30: '近 30 天',
       time90: '近 90 天',
       timeCustom: '自定义…',
-      timeFromLabel: '开始日期',
-      timeToLabel: '结束日期',
       timeInvalidRange: '开始日期不能晚于结束日期',
       dateRangeLabel: '日期范围',
       dateRangeHint: '选择开始和结束日期',
@@ -94,7 +92,6 @@ window.__ModuleLoader__.load({
       sessionCount: '已搜索 {count} 个会话',
       skippedSessions: '{count} 个会话读取失败，已跳过',
       elapsed: '{ms} ms',
-      showing: '显示前 {shown} 条，共 {total} 条',
       emptyTitle: '搜索会话中的文字',
       emptyHint: '输入关键词，定位到具体会话和那句话。空格分隔多个词需全部命中，引号内按短语匹配。',
       noSessionTitle: '没有打开会话',
@@ -135,7 +132,6 @@ window.__ModuleLoader__.load({
       recordLabel: '位置',
       recordNumberShort: '第 {seq} 条',
       matchCount: '{count} 处匹配',
-      recordNumber: '第 {seq} 条记录',
       locate: '定位到这句',
       locating: '正在定位…',
       located: '已定位到这句话',
@@ -155,7 +151,6 @@ window.__ModuleLoader__.load({
       soundPulse: '轻快',
       soundOff: '关闭',
       retry: '重试',
-      shortcutNoSession: '先打开一个会话',
       shortcutSessionLabel: '搜索全部会话文字',
       errorNetwork: '无法连接搜索服务，请重试。',
       errorUnavailable: '搜索服务不可用。',
@@ -201,8 +196,6 @@ window.__ModuleLoader__.load({
       time30: 'Last 30 days',
       time90: 'Last 90 days',
       timeCustom: 'Custom…',
-      timeFromLabel: 'Start date',
-      timeToLabel: 'End date',
       timeInvalidRange: 'The start date must not be after the end date',
       dateRangeLabel: 'Date range',
       dateRangeHint: 'Choose start and end dates',
@@ -235,7 +228,6 @@ window.__ModuleLoader__.load({
       sessionCount: 'Searched {count} sessions',
       skippedSessions: '{count} sessions could not be read and were skipped',
       elapsed: '{ms} ms',
-      showing: 'Showing {shown} of {total}',
       emptyTitle: 'Search text in your sessions',
       emptyHint: 'Enter a phrase to find the session and the exact message. Separate words with spaces (all must match); quote a phrase.',
       noSessionTitle: 'No session is open',
@@ -276,7 +268,6 @@ window.__ModuleLoader__.load({
       recordLabel: 'Position',
       recordNumberShort: 'Message {seq}',
       matchCount: '{count} matches',
-      recordNumber: 'Record {seq}',
       locate: 'Go to message',
       locating: 'Locating…',
       located: 'Located the message',
@@ -296,7 +287,6 @@ window.__ModuleLoader__.load({
       soundPulse: 'Pulse',
       soundOff: 'Off',
       retry: 'Retry',
-      shortcutNoSession: 'Open a session first',
       shortcutSessionLabel: 'Search text in all sessions',
       errorNetwork: 'Could not reach the search service. Try again.',
       errorUnavailable: 'Search is unavailable.',
@@ -622,14 +612,6 @@ window.__ModuleLoader__.load({
       }
       if (last < source.length) parts.push(source.slice(last))
       return parts.length === 0 ? text : parts
-    }
-
-    function currentSessionId(ctx) {
-      const byId = ctx.sessions?.list?.getSnapshot?.().byId ?? {}
-      for (const row of Object.values(byId)) {
-        if ((row.retainedBy?.mainView ?? 0) > 0) return row.id
-      }
-      return null
     }
 
     function currentLocaleId(ctx) {
@@ -3193,7 +3175,6 @@ window.__ModuleLoader__.load({
         archivedSessionIds,
         workspaceListSnapshot,
         isArchivedSession,
-        currentSessionId,
         currentLocaleId,
         findNodeForSeq,
         readContentSetting,
