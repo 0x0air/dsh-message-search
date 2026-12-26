@@ -160,3 +160,28 @@ test('archived sessions are excluded from searches and guarded before opening', 
   assert.match(source, /sf-toast\.is-error \.sf-toast-icon/)
   assert.match(source, /ToastErrorIcon/)
 })
+
+test('reads the active locale snapshot and normalizes highlight ranges with NFKC', () => {
+  const ctx = { locale: { getLocale: () => ({ active: 'en', locales: [], revision: 1 }), getSnapshot: () => ({ active: 'en' }) } }
+  assert.equal(helpers.currentLocaleId(ctx), 'en')
+  assert.equal(helpers.currentLocaleId({ locale: { getSnapshot: () => ({ active: 'zh-CN' }) } }), 'zh-CN')
+  const text = 'A'.repeat(30) + '第①条规则'
+  const ranges = helpers.normalizedMatchRanges(text, ['第1条'])
+  assert.equal(ranges.length, 1)
+  assert.equal(text.slice(ranges[0].start, ranges[0].end), '第①条')
+  const ascii = helpers.normalizedMatchRanges('Here is abc code sample', ['ＡＢＣ'])
+  assert.equal(ascii.length, 1)
+  assert.equal('Here is abc code sample'.slice(ascii[0].start, ascii[0].end), 'abc')
+})
+
+test('finds a tool-result node by the nested root sequence and keeps navigation highlight visible', () => {
+  const child = { seq: 14, subCalls: [] }
+  const root = { kind: 'tool-result', seq: 12, subCalls: [child] }
+  const node = { key: 'tool-node', anchorSeq: 10, data: { root } }
+  const snapshot = { nodes: { values: () => [node] } }
+  assert.equal(helpers.findNodeForSeq(snapshot, 12), node)
+  assert.equal(helpers.findNodeForSeq(snapshot, 14), node)
+  assert.equal(helpers.findNodeForSeq(snapshot, 10), node)
+  assert.match(source, /sf-highlight\.is-navigation/)
+  assert.match(source, /navigationVisible \? ' is-navigation' : ''/)
+})

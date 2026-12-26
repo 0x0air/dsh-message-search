@@ -9,7 +9,8 @@ const MAX_QUERY_LENGTH = 200
 const DEFAULT_LIMIT = 30
 const MAX_LIMIT = 100
 const MAX_MATCH_COUNT = 50
-const CACHE_VERSION = 1
+// Bump when extracted documents change; v2 excludes non-user context injections.
+const CACHE_VERSION = 2
 const CACHE_DIR_MODE = 0o700
 const CACHE_FILE_MODE = 0o600
 const MAX_WORKSPACE_LENGTH = 4096
@@ -64,6 +65,7 @@ export function createSessionFinder(ctx, options = {}) {
   const liveMeta = new Map()
   const docRevision = new Map()
   const optionalLoaded = new Set()
+  const toolNamesBySession = new Map()
   const cachePath = options.cachePath ?? null
   let refreshPromise = null
   let refreshScope = null
@@ -275,17 +277,17 @@ export function createSessionFinder(ctx, options = {}) {
         const title = titles.get(sessionId) ?? displayBase(header.cwd) ?? ''
         if (title === '') continue
         const normalizedTitle = normalizeQuery(title)
-        let count = 0
         let matched = true
         for (const term of request.terms) {
-          const found = countOccurrences(normalizedTitle, term.plainNormalized)
-          if (found === 0) {
+          if (countOccurrences(normalizedTitle, term.plainNormalized) === 0) {
             matched = false
             break
           }
-          count += found
         }
-        if (matched) sessionMatches.push({ sessionId, title, count })
+        if (matched) {
+          const count = countAlternationMatches(normalizedTitle, request.terms.map(term => term.plain))
+          sessionMatches.push({ sessionId, title, count })
+        }
       }
       sessionMatches.sort((left, right) => compareSessionHits(left, right, request.plainNormalizedQuery))
     }
@@ -299,18 +301,27 @@ export function createSessionFinder(ctx, options = {}) {
       indexedDocs += docs.length
       for (const doc of docs) {
         if (!docIncluded(doc, request)) continue
-        let count = 0
         let matched = true
+        let matchedViaRaw = false
         for (const term of request.terms) {
           const haystack = term.formatted ? doc.formattedSearchText : doc.searchText
-          const found = countOccurrences(haystack, term.needle)
+          let found = countOccurrences(haystack, term.needle)
+          if (found === 0 && !term.formatted) {
+            found = countOccurrences(doc.rawSearchText ?? '', term.needle)
+            if (found > 0) matchedViaRaw = true
+          }
           if (found === 0) {
             matched = false
             break
           }
-          count += found
         }
-        if (matched) matches.push({ sessionId, doc, count })
+        if (matched) {
+          const count = countAlternationMatches(
+            matchedViaRaw ? doc.rawSearchText ?? '' : doc.searchText,
+            request.terms.map(term => term.plain),
+          )
+          matches.push({ sessionId, doc, count, matchedViaRaw })
+        }
       }
     }
 
@@ -433,6 +444,7 @@ export function createSessionFinder(ctx, options = {}) {
       liveMeta.delete(id)
       docRevision.delete(id)
       optionalLoaded.delete(id)
+      toolNamesBySession.delete(id)
     }
 
     const liveSessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
@@ -482,7 +494,9 @@ export function createSessionFinder(ctx, options = {}) {
               if (prior.seq < liveSeq) {
                 const newEvents = await live.readEvents(prior.seq, liveSeq)
                 throwIfAborted(signal)
-                const newDocs = extractDocsFromEvents(newEvents).map(toIndexedDoc)
+                const toolNames = toolNamesBySession.get(id) ?? new Map()
+                const newDocs = extractDocsFromEvents(newEvents, toolNames).map(toIndexedDoc)
+                if (toolNames.size > 0) toolNamesBySession.set(id, toolNames)
                 if (newDocs.length > 0) {
                   docsBySession.set(id, (docsBySession.get(id) ?? []).concat(newDocs))
                 }
@@ -492,8 +506,11 @@ export function createSessionFinder(ctx, options = {}) {
               const allEvents = await live.readEvents()
               throwIfAborted(signal)
               const bySeq = new Map(allEvents.map(event => [Number(event.seq), event]))
-              const events = live.surface.nodes.map(seq => bySeq.get(Number(seq))).filter(Boolean)
-              docsBySession.set(id, extractDocsFromEvents(events).map(toIndexedDoc))
+              const surfaceEvents = live.surface.nodes.map(seq => bySeq.get(Number(seq))).filter(Boolean)
+              const toolNames = buildToolNameMap(allEvents)
+              const events = withSurfaceToolCalls(surfaceEvents, allEvents, toolNames)
+              docsBySession.set(id, extractDocsFromEvents(events, toolNames).map(toIndexedDoc))
+              toolNamesBySession.set(id, toolNames)
               stats.liveRebuilds += 1
             }
             optionalLoaded.add(id)
@@ -505,8 +522,19 @@ export function createSessionFinder(ctx, options = {}) {
           } else {
             const surface = await query.readSurface(record.header.id)
             throwIfAborted(signal)
-            docsBySession.set(id, extractDocsFromEvents(surface?.events ?? []).map(toIndexedDoc))
-            optionalLoaded.add(id)
+            const surfaceEvents = surface?.events ?? []
+            let events = surfaceEvents
+            let toolNames = new Map()
+            if (includeOptional && typeof query.readSession === 'function') {
+              const snapshot = await query.readSession(record.header.id)
+              throwIfAborted(signal)
+              const allEvents = snapshot?.events ?? []
+              toolNames = buildToolNameMap(allEvents)
+              events = withSurfaceToolCalls(surfaceEvents, allEvents, toolNames)
+            }
+            docsBySession.set(id, extractDocsFromEvents(events, toolNames).map(toIndexedDoc))
+            if (toolNames.size > 0) toolNamesBySession.set(id, toolNames)
+            if (includeOptional) optionalLoaded.add(id)
             docRevision.set(id, revisions?.get(id) ?? null)
             const capturedThrough = Number(surface.capturedThroughSeq ?? NaN)
             if (Number.isFinite(capturedThrough)) indexedSeq.set(id, capturedThrough + 1)
@@ -568,7 +596,12 @@ export function createSessionFinder(ctx, options = {}) {
     const header = record?.header ?? {}
     const text = match.doc.text
     const plainText = match.doc.plainText || text
+    const useSourceExcerpt = match.matchedViaRaw === true || request.hasMarkdownFormatting
+    const excerptText = useSourceExcerpt ? text : plainText
     const terms = request.terms.map(term => term.plain)
+    const excerptTerms = request.hasMarkdownFormatting
+      ? request.terms.map(term => term.raw)
+      : terms
     const docKind = match.doc.kind
     return {
       id: `${match.sessionId}:${match.doc.seq}:${docKind}`,
@@ -585,11 +618,13 @@ export function createSessionFinder(ctx, options = {}) {
       role: match.doc.role,
       toolName: match.doc.toolName ?? null,
       toolKind: match.doc.toolKind ?? null,
-      snippet: buildExcerptTerms(plainText, terms, 200, true),
-      snippetMarkdown: docKind === 'message' ? buildMarkdownSnippetTerms(text, terms, 600) : null,
-      preview: buildExcerptTerms(plainText, terms, 800, false),
+      snippet: buildExcerptTerms(excerptText, excerptTerms, 200, true),
+      snippetMarkdown: docKind === 'message' && match.matchedViaRaw !== true
+        ? buildMarkdownSnippetTerms(text, excerptTerms, 600)
+        : null,
+      preview: buildExcerptTerms(excerptText, excerptTerms, 800, false),
       markdown: text,
-      render: docKind === 'message' ? 'markdown' : 'plain',
+      render: docKind === 'message' && match.matchedViaRaw !== true ? 'markdown' : 'plain',
       matchCount: match.count,
       textLength: match.doc.length,
     }
@@ -737,7 +772,7 @@ export function parseQueryTerms(query) {
   const parts = []
   const text = String(query ?? '')
   let buffer = ''
-  let quoteClose = null
+  let quote = null
   const flush = () => {
     const raw = buffer.trim()
     buffer = ''
@@ -745,19 +780,13 @@ export function parseQueryTerms(query) {
   }
   for (let index = 0; index < text.length; index += 1) {
     const character = text[index]
-    if (quoteClose !== null) {
-      if (character === quoteClose) quoteClose = null
+    if (quote !== null) {
+      if (character === quote.close) quote = null
       else buffer += character
       continue
     }
-    if (character === '"') {
-      flush()
-      quoteClose = '"'
-      continue
-    }
-    if (character === '“' || character === '「') {
-      flush()
-      quoteClose = character === '“' ? '”' : '」'
+    if (buffer === '' && (character === '"' || character === '“' || character === '「')) {
+      quote = { open: character, close: character === '“' ? '”' : character === '「' ? '」' : '"' }
       continue
     }
     if (/\s/u.test(character)) {
@@ -766,6 +795,7 @@ export function parseQueryTerms(query) {
     }
     buffer += character
   }
+  if (quote !== null) buffer = quote.open + buffer
   flush()
 
   const terms = []
@@ -844,21 +874,40 @@ function toStoredDoc(doc) {
   }
 }
 
-function extractDocsFromEvents(events) {
-  const toolNames = new Map()
+function buildToolNameMap(events, target = new Map()) {
   for (const event of events) {
     if (event?.type !== 'tool/call') continue
     const callId = event.data?.callId
     if (callId !== undefined && callId !== null) {
-      toolNames.set(String(callId), String(event.data?.name ?? ''))
+      target.set(String(callId), String(event.data?.name ?? ''))
     }
   }
+  return target
+}
+
+function withSurfaceToolCalls(surfaceEvents, allEvents, toolNames) {
+  const needed = new Set()
+  for (const event of surfaceEvents) {
+    if (event?.type !== 'tool/result') continue
+    const callId = event.data?.message?.toolCallId
+    if (callId !== undefined && callId !== null && toolNames.has(String(callId))) needed.add(String(callId))
+  }
+  if (needed.size === 0) return surfaceEvents
+  const calls = allEvents.filter(event => event?.type === 'tool/call'
+    && needed.has(String(event.data?.callId)))
+  return calls.length === 0 ? surfaceEvents : [...surfaceEvents, ...calls]
+}
+
+function extractDocsFromEvents(events, toolNames = new Map()) {
+  buildToolNameMap(events, toolNames)
   const docs = []
   for (const event of events) {
     const seq = Number(event.seq)
     const time = Number(event.time) || 0
     if (event.type === 'user/message' || event.type === 'assistant/message') {
       const role = event.type === 'user/message' ? 'user' : 'assistant'
+      const sourceKind = event.data?.source?.kind
+      if (role === 'user' && typeof sourceKind === 'string' && sourceKind !== 'user') continue
       const content = role === 'user' ? event.data?.content : event.data?.message?.content
       const text = textBlocks(content)
       if (text.trim() !== '') {
@@ -1025,21 +1074,71 @@ export function buildExcerpt(text, rawQuery, maxChars = 200, collapse = true) {
 }
 
 function termPattern(term) {
-  return String(term ?? '').trim().split(/\s+/u).filter(Boolean).map(escapeRegExp).join('\\s+')
+  return normalizeQuery(term ?? '').split(/\s+/u).filter(Boolean).map(escapeRegExp).join('\\s+')
 }
 
 function termsPattern(terms) {
   return terms.map(termPattern).filter(Boolean).sort((left, right) => right.length - left.length).join('|')
 }
 
-function firstTermMatch(text, terms) {
+function normalizeWithOffsets(value) {
+  const source = String(value ?? '')
+  let text = ''
+  const starts = []
+  const ends = []
+  for (let index = 0; index < source.length;) {
+    const codePoint = source.codePointAt(index)
+    const original = String.fromCodePoint(codePoint)
+    const normalized = original.normalize('NFKC').toLowerCase()
+    text += normalized
+    for (let unit = 0; unit < normalized.length; unit += 1) {
+      starts.push(index)
+      ends.push(index + original.length)
+    }
+    index += original.length
+  }
+  return { text, starts, ends }
+}
+
+function findFirstTermRange(text, terms) {
   const pattern = termsPattern(terms)
   if (pattern === '') return null
+  const normalized = normalizeWithOffsets(text)
+  let match
   try {
-    return new RegExp(pattern, 'iu').exec(text)
+    match = new RegExp(pattern, 'u').exec(normalized.text)
   } catch {
     return null
   }
+  if (match === null || match[0].length === 0) return null
+  const start = normalized.starts[match.index]
+  const end = normalized.ends[match.index + match[0].length - 1]
+  return { index: start, length: end - start, 0: text.slice(start, end) }
+}
+
+function firstTermMatch(text, terms) {
+  return findFirstTermRange(text, terms)
+}
+
+function countAlternationMatches(haystack, terms) {
+  const pattern = termsPattern(terms)
+  if (pattern === '' || haystack === '') return 0
+  let regex
+  try {
+    regex = new RegExp(pattern, 'gu')
+  } catch {
+    return 0
+  }
+  let count = 0
+  let match
+  while ((match = regex.exec(haystack)) !== null) {
+    if (match[0].length === 0) {
+      regex.lastIndex += 1
+      continue
+    }
+    count += 1
+  }
+  return count
 }
 
 function buildExcerptTerms(text, terms, maxChars = 200, collapse = true) {

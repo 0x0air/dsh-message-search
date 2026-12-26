@@ -469,12 +469,14 @@ window.__ModuleLoader__.load({
 .sf-hint { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .sf-keycap { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:20px; padding:0 5px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-xs); background:var(--dsw-alias-bg-module-platform); color:var(--dsw-alias-label-secondary); font-size:11px; line-height:17px; }
 .sf-highlight { position:fixed; z-index:1100; pointer-events:none; box-sizing:border-box; border:0; border-radius:5px; background-color:transparent; background-image:linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent), color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent)); background-repeat:no-repeat; background-position:left center; background-size:100% 100%; box-shadow:none; animation:sf-highlight-sweep .45s cubic-bezier(.22,1,.36,1) both, sf-highlight-flash 1.1s ease-in-out .45s 3, sf-highlight-out .55s ease-in 3.95s forwards; }
+.sf-highlight.is-navigation { animation:sf-highlight-sweep .45s cubic-bezier(.22,1,.36,1) both, sf-highlight-flash 1.1s ease-in-out .45s 3; }
 .sf-highlight.is-fallback { border:0; border-radius:6px; background-image:linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent), color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, transparent)); }
 @keyframes sf-highlight-sweep { from { background-size:0% 100%; } to { background-size:100% 100%; } }
 @keyframes sf-highlight-flash { 0%, 100% { background-color:transparent; } 50% { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent); } }
 @keyframes sf-highlight-out { to { opacity:0; } }
 .sf-spotlight { position:fixed; z-index:1101; pointer-events:none; box-sizing:border-box; }
 .sf-spot-corner { position:absolute; width:20px; height:20px; box-sizing:border-box; border:0 solid color-mix(in srgb, var(--dsw-alias-brand-primary) 58%, transparent); opacity:.85; filter:drop-shadow(0 0 5px color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent)); animation:sf-spot-corner-in .38s cubic-bezier(.22,1,.36,1) both, sf-spot-corner-pulse 1.1s ease-in-out .45s 3, sf-spot-corner-out .5s ease-in 3.9s forwards; }
+.sf-spotlight.is-navigation .sf-spot-corner { animation:sf-spot-corner-in .38s cubic-bezier(.22,1,.36,1) both, sf-spot-corner-pulse 1.1s ease-in-out .45s 3; }
 .sf-spot-corner.is-tl { left:-14px; top:-14px; border-top-width:2px; border-left-width:2px; border-top-left-radius:6px; --sf-spot-x:-18px; --sf-spot-y:-18px; }
 .sf-spot-corner.is-tr { right:-14px; top:-14px; border-top-width:2px; border-right-width:2px; border-top-right-radius:6px; --sf-spot-x:18px; --sf-spot-y:-18px; }
 .sf-spot-corner.is-bl { left:-14px; bottom:-14px; border-bottom-width:2px; border-left-width:2px; border-bottom-left-radius:6px; --sf-spot-x:-18px; --sf-spot-y:18px; }
@@ -557,34 +559,68 @@ window.__ModuleLoader__.load({
     function termsPattern(terms) {
       const list = Array.isArray(terms) ? terms : [terms]
       return list
-        .map(term => queryPattern(term))
+        .map(term => queryPattern(normalizeSearchText(term)))
         .filter(Boolean)
         .sort((left, right) => right.length - left.length)
         .join('|')
     }
 
-    function highlightText(text, terms) {
+    function normalizeWithMap(value) {
+      const source = String(value ?? '')
+      let text = ''
+      const starts = []
+      const ends = []
+      for (let index = 0; index < source.length;) {
+        const codePoint = source.codePointAt(index)
+        const original = String.fromCodePoint(codePoint)
+        const normalized = original.normalize('NFKC').toLowerCase()
+        text += normalized
+        for (let unit = 0; unit < normalized.length; unit += 1) {
+          starts.push(index)
+          ends.push(index + original.length)
+        }
+        index += original.length
+      }
+      return { text, starts, ends }
+    }
+
+    function normalizedMatchRanges(value, terms, limit = Infinity) {
       const pattern = termsPattern(terms)
-      if (pattern === '') return text
+      if (pattern === '') return []
       let regex
       try {
-        regex = new RegExp(pattern, 'giu')
+        regex = new RegExp(pattern, 'gu')
       } catch {
-        return text
+        return []
       }
-      const parts = []
-      let last = 0
+      const normalized = normalizeWithMap(value)
+      const ranges = []
       let match
-      while ((match = regex.exec(text)) !== null) {
+      while ((match = regex.exec(normalized.text)) !== null) {
         if (match[0].length === 0) {
           regex.lastIndex += 1
           continue
         }
-        if (match.index > last) parts.push(text.slice(last, match.index))
-        parts.push(h('mark', { className: 'sf-mark', key: `sf-mark-${parts.length}` }, match[0]))
-        last = match.index + match[0].length
+        const start = normalized.starts[match.index]
+        const end = normalized.ends[match.index + match[0].length - 1]
+        ranges.push({ start, end })
+        if (ranges.length >= limit) break
       }
-      if (last < text.length) parts.push(text.slice(last))
+      return ranges
+    }
+
+    function highlightText(text, terms) {
+      const source = String(text ?? '')
+      const ranges = normalizedMatchRanges(source, terms)
+      if (ranges.length === 0) return text
+      const parts = []
+      let last = 0
+      for (const range of ranges) {
+        if (range.start > last) parts.push(source.slice(last, range.start))
+        parts.push(h('mark', { className: 'sf-mark', key: `sf-mark-${parts.length}` }, source.slice(range.start, range.end)))
+        last = range.end
+      }
+      if (last < source.length) parts.push(source.slice(last))
       return parts.length === 0 ? text : parts
     }
 
@@ -598,7 +634,8 @@ window.__ModuleLoader__.load({
 
     function currentLocaleId(ctx) {
       try {
-        return ctx.locale.getLocale?.().id ?? ctx.locale.getSnapshot?.().id ?? navigator.language
+        const snapshot = ctx.locale.getLocale?.() ?? ctx.locale.getSnapshot?.()
+        return snapshot?.active ?? snapshot?.id ?? navigator.language
       } catch {
         return navigator.language
       }
@@ -1036,9 +1073,15 @@ window.__ModuleLoader__.load({
     function findNodeForSeq(snapshot, seq) {
       if (!snapshot?.nodes) return null
       const nodes = typeof snapshot.nodes.values === 'function' ? snapshot.nodes.values() : []
+      const hasToolSeq = (block) => {
+        if (block === null || typeof block !== 'object') return false
+        if (block.seq === seq) return true
+        return Array.isArray(block.subCalls) && block.subCalls.some(hasToolSeq)
+      }
       for (const node of nodes) {
         if (node?.data?.seq === seq) return node
         if (node?.data?.finalNode?.seq === seq) return node
+        if (hasToolSeq(node?.data?.root)) return node
       }
       return nodes.find(node => node?.anchorSeq === seq) ?? null
     }
@@ -1071,31 +1114,18 @@ window.__ModuleLoader__.load({
     }
 
     function findQueryRanges(element, terms, limit = 200) {
-      const pattern = termsPattern(terms)
-      if (pattern === '' || element === null) return []
-      let regex
-      try {
-        regex = new RegExp(pattern, 'giu')
-      } catch {
-        return []
-      }
+      if (element === null) return []
       const ranges = []
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
       let node
       while ((node = walker.nextNode())) {
         const value = node.nodeValue ?? ''
         if (value === '') continue
-        regex.lastIndex = 0
-        let match
-        while ((match = regex.exec(value)) !== null) {
-          if (match[0].length === 0) {
-            regex.lastIndex += 1
-            continue
-          }
+        for (const found of normalizedMatchRanges(value, terms, limit - ranges.length)) {
           const range = document.createRange()
           try {
-            range.setStart(node, match.index)
-            range.setEnd(node, match.index + match[0].length)
+            range.setStart(node, found.start)
+            range.setEnd(node, found.end)
           } catch {
             continue
           }
@@ -2192,13 +2222,6 @@ window.__ModuleLoader__.load({
             setPreviewRects([])
             return
           }
-          let regex
-          try {
-            regex = new RegExp(pattern, 'giu')
-          } catch {
-            setPreviewRects([])
-            return
-          }
           const found = []
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
           let node
@@ -2207,17 +2230,11 @@ window.__ModuleLoader__.load({
             if (value === '') continue
             const parent = node.parentElement
             if (!parent || parent.closest('button, script, style, [aria-hidden="true"]')) continue
-            regex.lastIndex = 0
-            let match
-            while ((match = regex.exec(value)) !== null && found.length < 80) {
-              if (match[0].length === 0) {
-                regex.lastIndex += 1
-                continue
-              }
+            for (const rangeInfo of normalizedMatchRanges(value, highlightTerms, 80 - found.length)) {
               const range = document.createRange()
               try {
-                range.setStart(node, match.index)
-                range.setEnd(node, match.index + match[0].length)
+                range.setStart(node, rangeInfo.start)
+                range.setEnd(node, rangeInfo.end)
               } catch {
                 continue
               }
@@ -3024,13 +3041,13 @@ window.__ModuleLoader__.load({
         portalDialog,
         visibleHighlight && rects.map((rect, index) => h('div', {
           key: `sf-highlight-${highlight.seq}-${index}`,
-          className: `sf-highlight${rect.fallback ? ' is-fallback' : ''}`,
+          className: `sf-highlight${rect.fallback ? ' is-fallback' : ''}${navigationVisible ? ' is-navigation' : ''}`,
           style: { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` },
           'aria-hidden': 'true',
         })),
         visibleHighlight && spotBounds && h('div', {
           key: `sf-spotlight-${highlight.seq}`,
-          className: 'sf-spotlight',
+          className: `sf-spotlight${navigationVisible ? ' is-navigation' : ''}`,
           style: {
             left: `${spotBounds.left}px`,
             top: `${spotBounds.top}px`,
@@ -3161,6 +3178,7 @@ window.__ModuleLoader__.load({
       },
       __test: {
         normalizeSearchText,
+        normalizedMatchRanges,
         queryPattern,
         termsPattern,
         timeBoundsFor,
@@ -3176,6 +3194,7 @@ window.__ModuleLoader__.load({
         workspaceListSnapshot,
         isArchivedSession,
         currentSessionId,
+        currentLocaleId,
         findNodeForSeq,
         readContentSetting,
         writeContentSetting,

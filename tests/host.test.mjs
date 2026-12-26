@@ -662,3 +662,153 @@ test('lists workspaces from the corpus', async () => {
   assert.deepEqual(response.value.workspaces.map(item => item.name).sort(), ['alpha', 'beta'])
   assert.equal(response.value.workspaces.find(item => item.name === 'alpha').count, 1)
 })
+
+test('excludes non-user context injections from message results', async () => {
+  const { query, finder } = fixture()
+  const original = query.readSurface
+  query.readSurface = async (sessionId) => {
+    if (sessionId !== 'session-1') return original(sessionId)
+    return {
+      session: { id: sessionId },
+      capturedThroughSeq: 2,
+      events: [
+        { type: 'user/message', seq: 1, time: 100, surfaceOp: 'append',
+          data: { content: [{ type: 'text', text: '真正的人工输入 keyword' }], source: { kind: 'user' } } },
+        { type: 'user/message', seq: 2, time: 200, surfaceOp: 'append',
+          data: { content: [{ type: 'text', text: '系统注入 keyword 不在我的消息里' }], source: { kind: 'skill-catalog' } } },
+      ],
+    }
+  }
+  const all = await finder.handle('search', { query: 'keyword' }, undefined, OWNER)
+  assert.equal(all.ok, true)
+  assert.equal(all.value.total, 1)
+  assert.equal(all.value.items[0].seq, 1)
+  const mine = await finder.handle('search', { query: 'keyword', role: 'user' }, undefined, OWNER)
+  assert.equal(mine.value.total, 1)
+  assert.equal(mine.value.items[0].seq, 1)
+})
+
+test('treats quotes inside code-like text as literals and keeps unmatched quotes', () => {
+  assert.equal(parseQueryTerms('console.log("hello")')[0].plain, 'console.log("hello")')
+  assert.equal(parseQueryTerms('twox128("Session")')[0].plain, 'twox128("Session")')
+  assert.deepEqual(parseQueryTerms('"alpha beta" gamma').map(term => term.plain), ['alpha beta', 'gamma'])
+  assert.deepEqual(parseQueryTerms('"alpha beta').map(term => term.plain), ['"alpha beta'])
+})
+
+test('searches quoted code and raw Markdown literals through the fallback', async () => {
+  const { finder, docs } = fixture()
+  docs['session-1'].push({ seq: 41, time: 1300, type: 'assistant/message', text: 'Run console.log("hello") to debug.' })
+  docs['session-1'].push({ seq: 42, time: 1301, type: 'assistant/message', text: 'value = 12*34*56' })
+  const quoted = await finder.handle('search', { query: 'console.log("hello")' }, undefined, OWNER)
+  assert.equal(quoted.ok, true)
+  assert.equal(quoted.value.total, 1)
+  assert.equal(quoted.value.items[0].seq, 41)
+  const math = await finder.handle('search', { query: '34*56' }, undefined, OWNER)
+  assert.equal(math.ok, true)
+  assert.equal(math.value.total, 1)
+  assert.equal(math.value.items[0].seq, 42)
+  assert.match(math.value.items[0].snippet, /34\*56/)
+  assert.equal(math.value.items[0].render, 'plain')
+  assert.equal(math.value.items[0].snippetMarkdown, null)
+})
+
+test('centres NFKC-equivalent snippets on the matched text and counts alternation ranges', async () => {
+  const { finder, docs } = fixture()
+  docs['session-1'].push({ seq: 43, time: 1400, type: 'assistant/message', text: 'A'.repeat(300) + '第①条规则很重要' })
+  docs['session-1'].push({ seq: 44, time: 1401, type: 'assistant/message', text: 'abc abc abc' })
+  const nfkc = await finder.handle('search', { query: '第1条规则' }, undefined, OWNER)
+  assert.equal(nfkc.ok, true)
+  assert.equal(nfkc.value.total, 1)
+  assert.match(nfkc.value.items[0].snippet, /第①条规则/)
+  assert.equal(nfkc.value.items[0].matchCount, 1)
+  const overlap = await finder.handle('search', { query: 'ab bc' }, undefined, OWNER)
+  const hit = overlap.value.items.find(item => item.seq === 44)
+  assert.ok(hit)
+  assert.equal(hit.matchCount, 3)
+})
+
+test('formatted queries centre snippets on the formatted occurrence, not an earlier plain occurrence', async () => {
+  const { finder, docs } = fixture()
+  docs['session-1'].push({
+    seq: 45, time: 1500, type: 'assistant/message',
+    text: 'foo plain first ' + 'x'.repeat(700) + ' **foo** bold target',
+  })
+  const result = await finder.handle('search', { query: '**foo**' }, undefined, OWNER)
+  assert.equal(result.ok, true)
+  assert.equal(result.value.total, 1)
+  assert.match(result.value.items[0].snippetMarkdown, /\*\*foo\*\* bold target/)
+  assert.ok(result.value.items[0].snippetMarkdown.length < 700)
+})
+
+test('indexes tool call arguments for cold sessions via readSession and keeps tool names', async () => {
+  const records = [{ header: { id: 'session-tools', cwd: '/work/tools' }, live: false, persisted: true }]
+  const events = [
+    { type: 'user/message', seq: 1, time: 100, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: 'run a tool' }], source: { kind: 'user' } } },
+    { type: 'tool/call', seq: 2, time: 200,
+      data: { turn: 1, step: 1, callId: 'call-1', name: 'read_file', arguments: '{"path":"needle-arg.txt"}' } },
+    { type: 'tool/result', seq: 3, time: 300, surfaceOp: 'append',
+      data: { turn: 1, step: 1, message: { toolCallId: 'call-1', content: [{ type: 'text', text: 'result body needle' }] } } },
+  ]
+  const query = {
+    async listSessions() { return records },
+    async readSurface() { return { session: { id: 'session-tools' }, events: [events[0], events[2]], capturedThroughSeq: 3 } },
+    async readSession() { return { session: { id: 'session-tools' }, events } },
+    async readTitleSnapshots() { return [] },
+  }
+  const finder = createSessionFinder({ get: name => name === 'sessionQuery' ? query : undefined })
+  const arg = await finder.handle('search', { query: 'needle-arg', content: { tool: true } }, undefined, OWNER)
+  assert.equal(arg.ok, true)
+  assert.equal(arg.value.total, 1)
+  assert.equal(arg.value.items[0].docKind, 'tool')
+  assert.equal(arg.value.items[0].toolKind, 'call')
+  assert.equal(arg.value.items[0].toolName, 'read_file')
+  const result = await finder.handle('search', { query: 'result body needle', content: { tool: true } }, undefined, OWNER)
+  assert.equal(result.value.total, 1)
+  assert.equal(result.value.items[0].toolKind, 'result')
+  assert.equal(result.value.items[0].toolName, 'read_file')
+  finder.dispose()
+})
+
+test('keeps live tool call names across incremental batches', async () => {
+  const events = [
+    { type: 'user/message', seq: 0, time: 100, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: 'live tool session' }], source: { kind: 'user' } } },
+    { type: 'tool/call', seq: 1, time: 110,
+      data: { callId: 'call-a', name: 'read_file', arguments: '{"path":"a.txt"}' } },
+    { type: 'tool/result', seq: 2, time: 120, surfaceOp: 'append',
+      data: { message: { toolCallId: 'call-a', content: [{ type: 'text', text: 'first result' }] } } },
+  ]
+  const live = {
+    seq: 3,
+    surface: { nodes: [0, 2], replaceGeneration: 0 },
+    async readEvents(from = 0, to = live.seq) {
+      return events.filter(event => event.seq >= from && event.seq < to)
+    },
+  }
+  const records = [{ header: { id: 'live-tools', cwd: '/work/live' }, live: true, persisted: true }]
+  const query = {
+    async listSessions() { return records },
+    async readSurface() { throw new Error('live sessions should not readSurface') },
+    async readTitleSnapshots() { return [] },
+  }
+  const finder = createSessionFinder({ get(name) {
+    if (name === 'sessionQuery') return query
+    if (name === 'sessions') return { get: id => id === 'live-tools' ? live : undefined }
+  } })
+  const first = await finder.handle('search', { query: 'a.txt', content: { tool: true } }, undefined, OWNER)
+  assert.equal(first.value.items.find(item => item.docKind === 'tool' && item.toolKind === 'call')?.toolName, 'read_file')
+  events.push({ type: 'tool/call', seq: 3, time: 130,
+    data: { callId: 'call-b', name: 'write_file', arguments: '{"path":"b.txt"}' } })
+  live.seq = 4
+  await finder.handle('search', { query: 'live tool session', content: { tool: true } }, undefined, OWNER)
+  events.push({ type: 'tool/result', seq: 4, time: 140, surfaceOp: 'append',
+    data: { message: { toolCallId: 'call-b', content: [{ type: 'text', text: 'second result body' }] } } })
+  live.seq = 5
+  live.surface.nodes = [0, 2, 4]
+  const second = await finder.handle('search', { query: 'second result body', content: { tool: true } }, undefined, OWNER)
+  assert.equal(second.value.total, 1)
+  assert.equal(second.value.items[0].toolName, 'write_file')
+  assert.equal(second.value.items[0].toolKind, 'result')
+  finder.dispose()
+})

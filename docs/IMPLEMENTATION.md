@@ -11,7 +11,7 @@ The 1.1 feature set was implemented from the plugin's own code and public DSH AP
 - `parseRequest` accepts `timeFrom`/`timeTo` (epoch milliseconds), `workspace` (session cwd), and `content` flags (`tool`, `reasoning`, `files`).
 - `parseRequest` also accepts `excludeSessionIds`; excluded sessions are removed before title/message matching, totals, and `sessionCount`, so archived results cannot enter the navigation sequence.
 - The index stores message, reasoning, tool, and attachment-name documents in memory. Optional kinds are filtered at query time and are off by default. Only message documents are persisted; selecting an optional kind reloads those documents on demand.
-- A versioned index cache is written to `$DSH_HOME/storages/session-finder/index-v1.json`. It contains message documents only. Entries are validated against `sessionPersistence.list()` revisions; changed sessions are re-read and stale cache files are discarded automatically. The cache directory and file are restricted to owner-only permissions where POSIX modes apply.
+- A versioned index cache is written to `$DSH_HOME/storages/session-finder/index-v2.json`. It contains message documents only. Entries are validated against `sessionPersistence.list()` revisions; changed sessions are re-read and stale cache files are discarded automatically. The cache directory and file are restricted to owner-only permissions where POSIX modes apply.
 - `workspaces` lists the distinct session working directories and is also returned with search results.
 
 ## Client side (`client.js`)
