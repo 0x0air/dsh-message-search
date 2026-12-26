@@ -1,0 +1,15 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="15.4" cy="15.4" r="7.2" stroke="url(#session-finder-ring)" stroke-width="3.4"/>
+  <path d="M20.9 20.9L28.4 28.4" stroke="url(#session-finder-ring)" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M11.8 12.9H18.9M11.8 16.3H17.2M11.8 19.7H15.6" stroke="url(#session-finder-lines)" stroke-width="2.1" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="session-finder-ring" x1="8" y1="8" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67C7FE"/>
+      <stop offset="1" stop-color="#4A65E8"/>
+    </linearGradient>
+    <linearGradient id="session-finder-lines" x1="12" y1="12" x2="18" y2="20" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#41D7C2"/>
+      <stop offset="1" stop-color="#658EFF"/>
+    </linearGradient>
+  </defs>
+</svg>

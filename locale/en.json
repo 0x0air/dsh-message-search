@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session Finder",
+    "description": "Search session names and message text across every DeepSeek Harness session, then open the matching session or jump to the exact message. Supports all or current sessions, time and workspace filters, role filters, optional tool output, reasoning, and attachment names, and per-match navigation after locating a hit. Session-name matches always come first and remaining results are newest first. Separate words must all match; quoted text matches as a phrase. The local index persists and refreshes incrementally. Choose from several task completion sounds in Settings, or turn them off. Search is read-only and stays on this machine."
+  }
+}
