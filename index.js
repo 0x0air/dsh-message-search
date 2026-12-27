@@ -9,7 +9,7 @@ const MAX_QUERY_LENGTH = 200
 const DEFAULT_LIMIT = 30
 const MAX_LIMIT = 100
 const MAX_MATCH_COUNT = 50
-// Bump when extracted documents change; v2 excludes non-user context injections.
+// Bump when extracted documents change so old caches get dropped.
 const CACHE_VERSION = 2
 const CACHE_DIR_MODE = 0o700
 const CACHE_FILE_MODE = 0o600
@@ -19,10 +19,7 @@ const MAX_WORKSPACE_LENGTH = 4096
 // Keep webServer injected: DSH 0.3.0-rc.5 requires it for generic RPC channels.
 export const inject = ['connection', 'webServer']
 
-/**
- * Register the authenticated Host channel that powers Session Finder.
- * @param {object} ctx - Host plugin context.
- */
+/** Register the Host RPC channel used by Session Finder. */
 export function apply(ctx) {
   const finder = createSessionFinder(ctx, { cachePath: defaultCachePath() })
   ctx.effect(() => () => finder.dispose(), 'session-finder: cache lifecycle')
@@ -50,11 +47,9 @@ class FinderError extends Error {
 }
 
 /**
- * Build a search engine over DSH's concrete session-query reads.
- * Full-text FTS is optional in DSH profiles, so this keeps its own in-memory
- * message-text cache built from each session's current surface.
- * @param {object} ctx - Host context carrying an optional sessionQuery service.
- * @returns {{handle: Function, dispose: Function}} Search engine.
+ * Build a search engine from DSH's session-query reads. Full-text search is
+ * optional in DSH profiles, so this keeps its own in-memory message cache from
+ * each session's current surface.
  */
 export function createSessionFinder(ctx, options = {}) {
   const docsBySession = new Map()
@@ -382,7 +377,7 @@ export function createSessionFinder(ctx, options = {}) {
         const sameScope = onlySessionId === null || activeScope === null || activeScope === onlySessionId
         if (sameScope && (!includeOptional || optionalIsLoaded(onlySessionId))) return
       } catch {
-        // The next caller retries with its own cancellation signal.
+        // A shared refresh can fail when another caller aborts; retry unless this caller was aborted.
       }
       throwIfAborted(signal)
     }
@@ -736,9 +731,7 @@ function parseTimeBound(value, name) {
 
 /**
  * Split a query into quoted phrases and whitespace-separated terms.
- * Quotes are removed from the returned terms; an unmatched quote is kept as plain text.
- * @param {string} query - Raw user query.
- * @returns {Array<{raw: string, plain: string, plainNormalized: string, formatted: boolean, needle: string}>} Query terms.
+ * Quotes are stripped; an unmatched quote stays as plain text.
  */
 export function parseQueryTerms(query) {
   const parts = []
@@ -978,21 +971,14 @@ function compareSessionHits(left, right, query) {
 }
 
 /**
- * Normalize text for literal, case-insensitive phrase matching.
- * Whitespace runs collapse and NFKC folds full-width forms without touching display text.
- * @param {string} value - Raw user query or message text.
- * @returns {string} Search-normalized text.
+ * Normalize text for case-insensitive literal matching. Collapses whitespace
+ * runs and applies NFKC.
  */
 export function normalizeQuery(value) {
   return String(value).normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase()
 }
 
-/**
- * Count non-overlapping literal occurrences, capped to keep pathological queries cheap.
- * @param {string} haystack - Normalized message text.
- * @param {string} needle - Normalized non-empty query.
- * @returns {number} Occurrence count.
- */
+/** Count non-overlapping literal matches, capped so pathological queries stay cheap. */
 export function countOccurrences(haystack, needle) {
   if (needle === '') return 0
   let count = 0
@@ -1170,10 +1156,8 @@ function inlineMarkdownToPlain(value) {
 }
 
 /**
- * Project Markdown source to the text a reader actually sees.
- * The search index uses this so plain phrases match formatted messages too.
- * @param {string} markdown - Message Markdown source.
- * @returns {string} Plain-text projection.
+ * Strip Markdown to the text a reader sees. The search index uses this so plain
+ * queries match formatted messages.
  */
 export function markdownToPlainText(markdown) {
   const source = String(markdown ?? '').replace(/\r\n?/gu, '\n')
@@ -1248,11 +1232,9 @@ function inlineMarkdownToFormatted(value) {
 }
 
 /**
- * Keep Markdown formatting as canonical private-use tokens around the visible
- * text. A formatted query such as `**全部五个**` then matches only bold
- * occurrences, while a plain query keeps using the plain-text projection.
- * @param {string} markdown - Message or query Markdown source.
- * @returns {string} Formatting-aware search text.
+ * Turn Markdown formatting into private-use tokens around the visible text.
+ * Formatted queries then match only the same formatting; plain queries use
+ * markdownToPlainText.
  */
 export function markdownToFormattedSearchText(markdown) {
   const source = String(markdown ?? '').replace(/\r\n?/gu, '\n')

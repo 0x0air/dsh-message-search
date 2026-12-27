@@ -971,8 +971,12 @@ window.__ModuleLoader__.load({
     }
 
     function installCompletionSound(ctx, soundStore, player) {
-      ctx.inject(['uiSession', 'uiSession.sessionStatus'], scope => {
-        const status = scope.uiSession.sessionStatus
+      let installed = false
+      const install = scope => {
+        if (installed) return
+        const status = scope.uiSession?.sessionStatus
+        if (!status) return
+        installed = true
         let previous = new Map()
         let initialized = false
         const check = () => {
@@ -1003,7 +1007,10 @@ window.__ModuleLoader__.load({
         scope.effect(() => status.subscribe(check), 'session-finder: completion status')
         scope.effect(() => status.readingReady.subscribe(check), 'session-finder: reading readiness')
         check()
-      })
+      }
+      // Older DSH only resolves the dotted service key; newer releases accept both.
+      ctx.inject(['uiSession', 'uiSession:sessionStatus'], install)
+      ctx.inject(['uiSession', 'uiSession.sessionStatus'], install)
     }
 
     function rpcErrorKey(error) {
@@ -1143,7 +1150,6 @@ window.__ModuleLoader__.load({
           nodeRange.setEnd(currentNode, nodeMatch.index + nodeMatch[0].length)
           return nodeRange
         } catch {
-          // Fall through to the cross-node mapping below.
         }
       }
       const whole = document.createRange()
@@ -1803,9 +1809,8 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (!snapshot.open) {
-          // Navigation can locate a hit in another session after the dialog has closed.
-          // A currentId change re-runs this effect; aborting locateAbortRef here would
-          // cancel that step and leave the nav on the previous occurrence.
+          // Don't abort locateAbortRef when the dialog closes: navigation can still
+          // locate a hit in another session, and the currentId change re-runs this effect.
           searchAbortRef.current?.abort()
           return undefined
         }

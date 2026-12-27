@@ -161,6 +161,12 @@ test('archived sessions are excluded from searches and guarded before opening', 
   assert.match(source, /ToastErrorIcon/)
 })
 
+test('completion sound status supports both legacy and colon service keys', () => {
+  assert.ok(source.includes("ctx.inject(['uiSession', 'uiSession:sessionStatus'], install)"))
+  assert.ok(source.includes("ctx.inject(['uiSession', 'uiSession.sessionStatus'], install)"))
+  assert.ok(source.includes('if (installed) return'))
+})
+
 test('reads the active locale snapshot and normalizes highlight ranges with NFKC', () => {
   const ctx = { locale: { getLocale: () => ({ active: 'en', locales: [], revision: 1 }), getSnapshot: () => ({ active: 'en' }) } }
   assert.equal(helpers.currentLocaleId(ctx), 'en')

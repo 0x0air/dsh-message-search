@@ -29,10 +29,11 @@ The 1.1 feature set was implemented from the plugin's own code and public DSH AP
 
 ## Version compatibility
 
-`package.json` declares `engines.dsh: ^0.3.0-rc.3`.
+`package.json` intentionally omits `engines.dsh` and has no DSH `peerDependencies`. DSH therefore does not reject any release by version number. This follows the availability goal: a new DSH version must load the plugin so runtime capability checks and error handling can decide what still works.
 
-- **0.3.0-rc.5**: current release; end-to-end verified after restoring the `webServer` injection.
-- **0.3.0-rc.4**: end-to-end verified before upgrading to rc.5.
-- **0.3.0-rc.3**: inside the declared range. Its published packages expose the same `connection.rpc.handle/call` code, the `sessionQuery` methods (`listSessions`, `readSurface`, `readTitleSnapshots`), `sessions.readEvents`/`surface.replaceGeneration`, and `sessionPersistence.list` that the plugin uses; not run end-to-end on an rc.3 host.
-- **0.3.0-rc.1 / rc.2**: the same RPC and session service packages exist, but these releases are below the declared engine minimum and are not supported.
-- **0.4.x**: outside the declared range; requires a fresh compatibility pass before widening the engine declaration.
+- **0.4.0-rc.1**: current release; host and client rows active. Verified end-to-end by opening the sidebar search entry, running the `知道` search, and confirming the archived-session exclusion.
+- **0.3.0-rc.5**: previously verified; not blocked by the version gate.
+- **0.3.0-rc.3 through rc.4**: not re-run end-to-end after the 0.4 changes.
+- **0.4.x / 0.5 / 0.6+**: no longer blocked by the version gate. Compatibility still depends on DSH keeping the Host RPC, session-query, workspace-snapshot, and client-slot contracts this plugin consumes.
+
+The completion-sound status subscription registers both `uiSession:sessionStatus` (0.4+) and `uiSession.sessionStatus` (0.3), with a one-shot guard so a normalizing runtime cannot install it twice. The 0.4.0-alpha.1 associated-key guide still normalizes the legacy spelling, so both versions share one code path.
