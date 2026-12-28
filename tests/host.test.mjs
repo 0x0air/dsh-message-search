@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 import {
   countOccurrences,
+  countPreferredMatches,
   createSessionFinder,
   inject as hostInject,
   markdownToPlainText,
@@ -139,7 +140,18 @@ test('matches Markdown text without requiring the formatting markers', async () 
   assert.equal(item.snippet.includes('**'), false)
   assert.match(item.snippet, /规则可能被误删/)
   assert.match(item.snippetMarkdown, /\*\*规则可能/)
-  assert.equal(item.markdown, source)
+  assert.equal('markdown' in item, false)
+  assert.equal('preview' in item, false)
+  const preview = await finder.handle(
+    'preview',
+    { sessionId: 'session-1', seq: 30, docKind: 'message', query: plain },
+    undefined,
+    OWNER,
+  )
+  assert.equal(preview.ok, true)
+  assert.equal(preview.value.render, 'markdown')
+  assert.equal(preview.value.markdown, source)
+  assert.match(preview.value.preview, /规则可能被误删/)
   assert.equal(markdownToPlainText(source), plain)
 
   const marked = await finder.handle('search', { query: '**规则可能被误删或被打包/系统重排覆盖**' }, undefined, OWNER)
@@ -193,9 +205,60 @@ test('validates requests and restricts the channel to the local owner', async ()
   assert.equal((await finder.handle('search', { query: '搜索' }, undefined, OTHER)).error.code, 'forbidden')
   assert.equal((await finder.handle('search', { query: '' }, undefined, OWNER)).error.code, 'bad-request')
   assert.equal((await finder.handle('search', { query: 'x'.repeat(201) }, undefined, OWNER)).error.code, 'bad-request')
-  assert.equal((await finder.handle('search', { query: 'ok', limit: 101 }, undefined, OWNER)).error.code, 'bad-request')
+  assert.equal((await finder.handle('search', { query: '搜索', limit: 101 }, undefined, OWNER)).ok, true)
+  assert.equal((await finder.handle('search', { query: 'ok', limit: 0 }, undefined, OWNER)).error.code, 'bad-request')
+  assert.equal((await finder.handle('search', { query: 'ok', offset: -1 }, undefined, OWNER)).error.code, 'bad-request')
   assert.equal((await finder.handle('search', { query: 'ok', scope: 'session' }, undefined, OWNER)).error.code, 'bad-request')
+  assert.equal((await finder.handle('preview', {
+    sessionId: 'missing', seq: 1, docKind: 'message', query: 'ok',
+  }, undefined, OWNER)).error.code, 'not-found')
   assert.equal((await finder.handle('other', {}, undefined, OWNER)).error.code, 'not-found')
+})
+
+test('paginates past 100 results and keeps full message bodies out of list responses', async () => {
+  const { finder, docs } = fixture()
+  docs['session-1'] = Array.from({ length: 137 }, (_, index) => ({
+    seq: index + 1,
+    time: 1000 + index,
+    type: 'assistant/message',
+    text: `第 ${index + 1} 条结果 needle`,
+  }))
+  const all = await finder.handle('search', { query: 'needle', limit: 137, offset: 0 }, undefined, OWNER)
+  assert.equal(all.ok, true)
+  assert.equal(all.value.total, 137)
+  assert.equal(all.value.items.length, 137)
+  assert.equal(all.value.hasMore, false)
+
+  const first = await finder.handle('search', { query: 'needle', limit: 30, offset: 0 }, undefined, OWNER)
+  assert.equal(first.ok, true)
+  assert.equal(first.value.items.length, 30)
+  assert.equal(first.value.offset, 0)
+  assert.equal(first.value.nextOffset, 30)
+  assert.equal(first.value.hasMore, true)
+  const ids = new Set(first.value.items.map(item => item.id))
+  for (const item of first.value.items) {
+    assert.equal('markdown' in item, false)
+    assert.equal('preview' in item, false)
+  }
+  let offset = first.value.nextOffset
+  let pages = 1
+  while (true) {
+    const page = await finder.handle('search', { query: 'needle', limit: 30, offset }, undefined, OWNER)
+    assert.equal(page.ok, true)
+    for (const item of page.value.items) {
+      ids.add(item.id)
+      assert.equal('markdown' in item, false)
+      assert.equal('preview' in item, false)
+    }
+    pages += 1
+    if (!page.value.hasMore) {
+      assert.equal(page.value.nextOffset, 137)
+      break
+    }
+    offset = page.value.nextOffset
+  }
+  assert.equal(ids.size, 137)
+  assert.equal(pages, 5)
 })
 
 test('reuses cold session documents and refreshes live sessions on the next search', async () => {
@@ -356,6 +419,9 @@ test('handles missing sessions and a missing query service', async () => {
 test('occurrence helper is literal and bounded', () => {
   assert.equal(countOccurrences('aaaaa', 'aa'), 2)
   assert.equal(countOccurrences('abc', ''), 0)
+  assert.equal(countPreferredMatches('ready to help. you like to work on', ['you', 'like', 'to', 'work', 'on']), 1)
+  assert.equal(countPreferredMatches('abc abc abc', ['ab', 'bc']), 0)
+  assert.equal(countPreferredMatches('ab bc and ab bc', ['ab', 'bc']), 2)
 })
 
 test('parses AND terms, quoted phrases, and Markdown-aware terms', () => {
@@ -372,6 +438,12 @@ test('parses AND terms, quoted phrases, and Markdown-aware terms', () => {
 test('requires every whitespace-separated term and honors quoted phrases', async () => {
   const { finder, docs } = fixture()
   docs['session-1'].push({ seq: 40, time: 1200, type: 'assistant/message', text: 'alpha one beta two' })
+  docs['session-1'].push({
+    seq: 41,
+    time: 1201,
+    type: 'assistant/message',
+    text: "Hi! I'm here and ready to help. What would you like to work on?",
+  })
   const and = await finder.handle('search', { query: 'alpha beta' }, undefined, OWNER)
   assert.equal(and.ok, true)
   assert.equal(and.value.items.some(item => item.seq === 40), true)
@@ -380,6 +452,11 @@ test('requires every whitespace-separated term and honors quoted phrases', async
   assert.equal(phrase.value.items[0].seq, 40)
   const wrongOrder = await finder.handle('search', { query: '"beta alpha"' }, undefined, OWNER)
   assert.equal(wrongOrder.value.total, 0)
+  const phrasePreferred = await finder.handle('search', { query: 'you like to work on' }, undefined, OWNER)
+  const phraseHit = phrasePreferred.value.items.find(item => item.seq === 41)
+  assert.ok(phraseHit)
+  assert.equal(phraseHit.matchCount, 1)
+  assert.match(phraseHit.snippet, /you like to work on/)
 })
 
 test('filters messages by time and workspace while keeping session-name matches', async () => {
@@ -705,7 +782,7 @@ test('searches quoted code and raw Markdown literals through the fallback', asyn
   assert.equal(math.value.items[0].snippetMarkdown, null)
 })
 
-test('centres NFKC-equivalent snippets on the matched text and counts alternation ranges', async () => {
+test('centres NFKC-equivalent snippets on the matched text and counts complete phrase occurrences', async () => {
   const { finder, docs } = fixture()
   docs['session-1'].push({ seq: 43, time: 1400, type: 'assistant/message', text: 'A'.repeat(300) + '第①条规则很重要' })
   docs['session-1'].push({ seq: 44, time: 1401, type: 'assistant/message', text: 'abc abc abc' })
@@ -717,7 +794,7 @@ test('centres NFKC-equivalent snippets on the matched text and counts alternatio
   const overlap = await finder.handle('search', { query: 'ab bc' }, undefined, OWNER)
   const hit = overlap.value.items.find(item => item.seq === 44)
   assert.ok(hit)
-  assert.equal(hit.matchCount, 3)
+  assert.equal(hit.matchCount, 0)
 })
 
 test('formatted queries centre snippets on the formatted occurrence, not an earlier plain occurrence', async () => {

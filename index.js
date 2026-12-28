@@ -7,7 +7,6 @@ import { dirname, join } from 'node:path'
 const CHANNEL = '/session-finder'
 const MAX_QUERY_LENGTH = 200
 const DEFAULT_LIMIT = 30
-const MAX_LIMIT = 100
 const MAX_MATCH_COUNT = 50
 // Bump when extracted documents change so old caches get dropped.
 const CACHE_VERSION = 2
@@ -214,6 +213,9 @@ export function createSessionFinder(ctx, options = {}) {
         await ensureCorpus(query, signal, null)
         return { ok: true, value: { workspaces: listWorkspaces() } }
       }
+      if (endpoint === 'preview') {
+        return { ok: true, value: previewDocument(parsePreviewRequest(payload)) }
+      }
       if (endpoint !== 'search') {
         throw new FinderError('not-found', `Unknown Session Finder endpoint: ${String(endpoint)}`)
       }
@@ -270,7 +272,7 @@ export function createSessionFinder(ctx, options = {}) {
           }
         }
         if (matched) {
-          const count = countAlternationMatches(normalizedTitle, request.terms.map(term => term.plain))
+          const count = countPreferredMatches(normalizedTitle, request.terms)
           sessionMatches.push({ sessionId, title, count })
         }
       }
@@ -301,9 +303,9 @@ export function createSessionFinder(ctx, options = {}) {
           }
         }
         if (matched) {
-          const count = countAlternationMatches(
+          const count = countPreferredMatches(
             matchedViaRaw ? doc.rawSearchText ?? '' : doc.searchText,
-            request.terms.map(term => term.plain),
+            request.terms,
           )
           matches.push({ sessionId, doc, count, matchedViaRaw })
         }
@@ -316,7 +318,7 @@ export function createSessionFinder(ctx, options = {}) {
       ...matches.map(match => ({ kind: 'message', ...match })),
     ]
     const total = ordered.length
-    const top = ordered.slice(0, request.limit)
+    const top = ordered.slice(request.offset, request.offset + request.limit)
     const items = top.map(entry => entry.kind === 'session'
       ? sessionResultOf(entry)
       : resultOf(entry, request))
@@ -333,15 +335,49 @@ export function createSessionFinder(ctx, options = {}) {
       workspace: request.workspace,
       content: request.content,
       sort: 'session-first-time-desc',
+      offset: request.offset,
       items,
       total,
-      hasMore: total > items.length,
+      hasMore: request.offset + items.length < total,
+      nextOffset: request.offset + items.length,
       sessionCount: sessionIds.length,
       indexedDocs,
       skippedSessions,
       workspaces: listWorkspaces(),
       tookMs: Math.round((performance.now() - started) * 10) / 10,
       stats: refreshStats,
+    }
+  }
+
+  function previewDocument(request) {
+    const docs = docsBySession.get(request.sessionId)
+    const doc = docs?.find(item => item.seq === request.seq && item.kind === request.docKind)
+    if (doc === undefined) {
+      throw new FinderError('not-found', 'The requested message was not found.')
+    }
+    const plainTerms = request.terms.map(term => term.plain)
+    const hasMarkdownFormatting = request.terms.some(term => term.formatted)
+    let matchedViaRaw = false
+    if (!hasMarkdownFormatting) {
+      for (const term of request.terms) {
+        if (countOccurrences(doc.searchText, term.needle) === 0
+          && countOccurrences(doc.rawSearchText ?? '', term.needle) > 0) {
+          matchedViaRaw = true
+          break
+        }
+      }
+    }
+    const useSourceExcerpt = matchedViaRaw || hasMarkdownFormatting
+    const excerptText = useSourceExcerpt ? doc.text : doc.plainText || doc.text
+    const excerptTerms = hasMarkdownFormatting ? request.terms.map(term => term.raw) : plainTerms
+    const render = doc.kind === 'message' && !matchedViaRaw ? 'markdown' : 'plain'
+    return {
+      id: `${request.sessionId}:${request.seq}:${doc.kind}`,
+      kind: 'message',
+      docKind: doc.kind,
+      render,
+      markdown: render === 'markdown' ? doc.text : null,
+      preview: buildExcerptTerms(excerptText, excerptTerms, 800, false),
     }
   }
 
@@ -590,8 +626,6 @@ export function createSessionFinder(ctx, options = {}) {
       snippetMarkdown: docKind === 'message' && match.matchedViaRaw !== true
         ? buildMarkdownSnippetTerms(text, excerptTerms, 600)
         : null,
-      preview: buildExcerptTerms(excerptText, excerptTerms, 800, false),
-      markdown: text,
       render: docKind === 'message' && match.matchedViaRaw !== true ? 'markdown' : 'plain',
       matchCount: match.count,
       textLength: match.doc.length,
@@ -647,7 +681,7 @@ function parseRequest(payload) {
     throw new FinderError('bad-request', 'The search request must be an object.')
   }
   const {
-    query, scope = 'global', sessionId = null, limit = DEFAULT_LIMIT, role = 'all',
+    query, scope = 'global', sessionId = null, limit = DEFAULT_LIMIT, offset = 0, role = 'all',
     timeFrom = null, timeTo = null, workspace = null, content = null, excludeSessionIds = [],
   } = payload
   if (typeof query !== 'string' || query.trim() === '') {
@@ -670,8 +704,11 @@ function parseRequest(payload) {
   if (scope === 'session' && (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 200)) {
     throw new FinderError('bad-request', 'A session search needs a valid sessionId.')
   }
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
-    throw new FinderError('bad-request', `The result limit must be an integer from 1 to ${MAX_LIMIT}.`)
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new FinderError('bad-request', 'The result limit must be a positive integer.')
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new FinderError('bad-request', 'The result offset must be a non-negative integer.')
   }
   if (role !== 'all' && role !== 'user' && role !== 'assistant') {
     throw new FinderError('bad-request', 'The role filter must be "all", "user", or "assistant".')
@@ -712,6 +749,7 @@ function parseRequest(payload) {
     scope,
     sessionId: scope === 'session' ? sessionId : null,
     limit,
+    offset,
     role,
     timeFrom: from,
     timeTo: to,
@@ -719,6 +757,30 @@ function parseRequest(payload) {
     content: contentFlags,
     excludeSessionIds: [...new Set(excludeSessionIds)],
   }
+}
+
+function parsePreviewRequest(payload) {
+  if (!isRecord(payload)) {
+    throw new FinderError('bad-request', 'The preview request must be an object.')
+  }
+  const { sessionId, seq, docKind, query } = payload
+  if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 200) {
+    throw new FinderError('bad-request', 'A preview needs a valid sessionId.')
+  }
+  if (!Number.isSafeInteger(seq) || seq < 0) {
+    throw new FinderError('bad-request', 'A preview needs a valid message sequence.')
+  }
+  if (docKind !== 'message' && docKind !== 'tool' && docKind !== 'reasoning' && docKind !== 'file') {
+    throw new FinderError('bad-request', 'A preview needs a valid document kind.')
+  }
+  if (typeof query !== 'string' || query.trim() === '' || query.length > MAX_QUERY_LENGTH) {
+    throw new FinderError('bad-request', 'A preview needs a valid search phrase.')
+  }
+  const terms = parseQueryTerms(query)
+  if (terms.length === 0) {
+    throw new FinderError('bad-request', 'A preview needs a valid search phrase.')
+  }
+  return { sessionId, seq, docKind, terms }
 }
 
 function parseTimeBound(value, name) {
@@ -1020,19 +1082,25 @@ function normalizeWithOffsets(value) {
 }
 
 function findFirstTermRange(text, terms) {
-  const pattern = termsPattern(terms)
-  if (pattern === '') return null
   const normalized = normalizeWithOffsets(text)
-  let match
-  try {
-    match = new RegExp(pattern, 'u').exec(normalized.text)
-  } catch {
-    return null
+  const list = (Array.isArray(terms) ? terms : [terms]).map(normalizeQuery).filter(Boolean)
+  const patterns = []
+  if (list.length > 1) patterns.push(termsPattern([list.join(' ')]))
+  else patterns.push(termsPattern(list))
+  for (const pattern of patterns) {
+    if (pattern === '') continue
+    let match
+    try {
+      match = new RegExp(pattern, 'u').exec(normalized.text)
+    } catch {
+      continue
+    }
+    if (match === null || match[0].length === 0) continue
+    const start = normalized.starts[match.index]
+    const end = normalized.ends[match.index + match[0].length - 1]
+    return { index: start, length: end - start, 0: text.slice(start, end) }
   }
-  if (match === null || match[0].length === 0) return null
-  const start = normalized.starts[match.index]
-  const end = normalized.ends[match.index + match[0].length - 1]
-  return { index: start, length: end - start, 0: text.slice(start, end) }
+  return null
 }
 
 function firstTermMatch(text, terms) {
@@ -1058,6 +1126,17 @@ function countAlternationMatches(haystack, terms) {
     count += 1
   }
   return count
+}
+
+export function countPreferredMatches(haystack, terms) {
+  const list = (Array.isArray(terms) ? terms : [terms])
+    .map(term => normalizeQuery(typeof term === 'string' ? term : term?.plain))
+    .filter(Boolean)
+  if (list.length === 0) return 0
+  if (list.length > 1) {
+    return countAlternationMatches(haystack, [list.join(' ')])
+  }
+  return countAlternationMatches(haystack, list)
 }
 
 function buildExcerptTerms(text, terms, maxChars = 200, collapse = true) {

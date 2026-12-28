@@ -17,12 +17,29 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/session-finder'
     const STORAGE_RECENT = 'dsh.session-finder.recent.v1'
     const STORAGE_SOUND = 'dsh.session-finder.sound.v1'
+    const STORAGE_SEARCH_ENTRY = 'dsh.session-finder.search-entry.v1'
     const STORAGE_CONTENT = 'dsh.session-finder.content.v1'
     const SOUND_IDS = ['chime', 'bell', 'soft', 'pulse']
     const DEFAULT_SOUND = 'chime'
+    const CUSTOM_SOUND = 'custom'
+    const CUSTOM_SOUND_PREFIX = `${CUSTOM_SOUND}:`
+    const CUSTOM_SOUND_DB = 'dsh.session-finder.audio.v1'
+    const CUSTOM_SOUND_STORE = 'sounds'
+    const CUSTOM_SOUND_KEY = 'completion'
+    const CUSTOM_SOUND_LIBRARY_KEY = 'library'
+    const CUSTOM_SOUND_LIBRARY_VERSION = 1
+    const MAX_CUSTOM_SOUND_NAME_LENGTH = 60
+    const MAX_CUSTOM_SOUND_BYTES = 5 * 1024 * 1024
+    const MAX_CUSTOM_SOUND_SECONDS = 15
+    const CUSTOM_SOUND_ACCEPT = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm'
+    const CUSTOM_SOUND_EXTENSIONS = /\.(?:mp3|wav|ogg|oga|m4a|aac|flac|webm)$/iu
     const PAGE_LIMIT = 30
-    const MAX_LIMIT = 100
     const PREFETCH_LEAD = 10
+    const VIRTUAL_GAP = 2
+    const VIRTUAL_OVERSCAN = 320
+    const VIRTUAL_VIEWPORT_FALLBACK = 600
+    const VIRTUAL_ROW_SESSION = 84
+    const VIRTUAL_ROW_MESSAGE = 104
     const SESSION_DEFAULTS = {
       'desktop:macos': { code: 'KeyF', modifiers: ['primary', 'shift'] },
       'desktop:windows': { code: 'KeyF', modifiers: ['primary', 'shift'] },
@@ -118,7 +135,8 @@ window.__ModuleLoader__.load({
       noResultsSwitchRole: '改为全部角色',
       loadMore: '加载更多（{count}）',
       loadingMore: '正在加载更多…',
-      refine: '仅显示前 {shown} 条，共 {total} 条。缩小关键词可精确定位。',
+      loadMoreError: '加载更多失败，请重试。',
+      listEnd: '已经到底了',
       roleUser: '你',
       roleAssistant: '助手',
       originSubagent: '子会话',
@@ -145,11 +163,38 @@ window.__ModuleLoader__.load({
       soundDescription: 'AI 完成一轮回复且该会话未被查看时播放。',
       soundSelectLabel: '选择提示音',
       soundPreview: '试听',
+      soundStopPreview: '关闭试听',
+      soundEdit: '编辑名称',
       soundChime: '清脆',
       soundBell: '钟声',
       soundSoft: '柔和',
       soundPulse: '轻快',
       soundOff: '关闭',
+      soundCustom: '自定义提示音',
+      soundImportTitle: '自定义提示音',
+      soundImportHint: '支持 MP3、WAV、OGG、M4A、AAC、FLAC、WebM，最大 5 MB、15 秒。',
+      soundImport: '导入提示音',
+      soundRemove: '移除',
+      soundManageTitle: '管理自定义提示音',
+      soundManageCount: '{count} 个',
+      soundManageEmpty: '还没有自定义提示音。',
+      soundNameLabel: '提示音名称',
+      soundNamePlaceholder: '输入提示音名称',
+      soundNameRequired: '提示音名称不能为空',
+      soundCurrent: '当前使用',
+      soundImportPartial: '已导入 {imported} 个，{failed} 个失败',
+      soundImporting: '正在处理…',
+      soundImportSuccess: '已导入自定义提示音',
+      soundImportTooLarge: '音频文件不能超过 5 MB',
+      soundImportTooLong: '提示音不能超过 15 秒',
+      soundImportUnsupported: '请选择可播放的音频文件',
+      soundImportStorageFailed: '无法保存自定义提示音',
+      soundImportFailed: '导入失败，请重试',
+      soundRemoved: '已移除自定义提示音',
+      soundLoading: '正在读取自定义提示音…',
+      searchEntryTitle: '搜索入口',
+      searchEntryDescription: '启用后替换工作区标题栏的搜索按钮，隐藏左下角入口；关闭后恢复默认。',
+      searchEntryLabel: '替换 DSH 搜索入口',
       retry: '重试',
       shortcutSessionLabel: '搜索全部会话文字',
       errorNetwork: '无法连接搜索服务，请重试。',
@@ -254,7 +299,8 @@ window.__ModuleLoader__.load({
       noResultsSwitchRole: 'Search all roles',
       loadMore: 'Load more ({count})',
       loadingMore: 'Loading more…',
-      refine: 'Showing {shown} of {total}. Narrow the phrase to see more.',
+      loadMoreError: 'Could not load more results. Try again.',
+      listEnd: 'You\'ve reached the end',
       roleUser: 'You',
       roleAssistant: 'Assistant',
       originSubagent: 'Subagent',
@@ -281,11 +327,38 @@ window.__ModuleLoader__.load({
       soundDescription: 'Play a sound when a turn finishes in a session you have not viewed.',
       soundSelectLabel: 'Choose a sound',
       soundPreview: 'Preview',
+      soundStopPreview: 'Stop preview',
+      soundEdit: 'Edit name',
       soundChime: 'Chime',
       soundBell: 'Bell',
       soundSoft: 'Soft',
       soundPulse: 'Pulse',
       soundOff: 'Off',
+      soundCustom: 'Custom sound',
+      soundImportTitle: 'Custom sound',
+      soundImportHint: 'MP3, WAV, OGG, M4A, AAC, FLAC, or WebM; up to 5 MB and 15 seconds.',
+      soundImport: 'Import sound',
+      soundRemove: 'Remove',
+      soundManageTitle: 'Manage custom sounds',
+      soundManageCount: '{count} saved',
+      soundManageEmpty: 'No custom sounds yet.',
+      soundNameLabel: 'Sound name',
+      soundNamePlaceholder: 'Enter a name',
+      soundNameRequired: 'Enter a sound name',
+      soundCurrent: 'In use',
+      soundImportPartial: '{imported} imported, {failed} failed',
+      soundImporting: 'Processing…',
+      soundImportSuccess: 'Custom sound imported',
+      soundImportTooLarge: 'The audio file must be 5 MB or smaller',
+      soundImportTooLong: 'The sound must be 15 seconds or shorter',
+      soundImportUnsupported: 'Choose a playable audio file',
+      soundImportStorageFailed: 'Could not save the custom sound',
+      soundImportFailed: 'Import failed. Try again.',
+      soundRemoved: 'Custom sound removed',
+      soundLoading: 'Loading custom sound…',
+      searchEntryTitle: 'Search entry',
+      searchEntryDescription: 'Replace the header search button; hide the bottom-left entry.',
+      searchEntryLabel: 'Replace the DSH search entry',
       retry: 'Retry',
       shortcutSessionLabel: 'Search text in all sessions',
       errorNetwork: 'Could not reach the search service. Try again.',
@@ -418,10 +491,12 @@ window.__ModuleLoader__.load({
 .sf-load-more { flex:none; align-self:center; margin:8px 0 4px; padding:0 10px; height:28px; border:0; border-radius:var(--dsw-radius-sm); background:transparent; color:var(--dsw-alias-label-secondary); font:inherit; font-size:12px; line-height:18px; cursor:pointer; transition:background-color .12s ease, color .12s ease; }
 .sf-load-more:hover { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); }
 .sf-load-more:disabled { cursor:default; opacity:.4; }
-.sf-load-sentinel { flex:none; width:100%; height:1px; pointer-events:none; }
+.sf-virtual-spacer { position:relative; flex:none; width:100%; }
+.sf-virtual-row { position:absolute; left:0; }
 .sf-loading-more { flex:none; display:flex; align-items:center; justify-content:center; gap:8px; padding:8px 0 4px; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; }
 .sf-loading-more .sf-spinner { width:14px; height:14px; }
-.sf-refine { flex:none; margin:8px 10px 4px; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; text-align:center; }
+.sf-load-more-error { flex:none; margin:4px 10px; color:var(--dsw-alias-state-error-primary); font-size:12px; line-height:18px; text-align:center; }
+.sf-list-end { flex:none; margin:10px 0 6px; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; text-align:center; }
 .sf-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:28px 24px; box-sizing:border-box; text-align:center; color:var(--dsw-alias-label-secondary); }
 .sf-empty-icon { display:grid; place-items:center; width:48px; height:48px; border:0; border-radius:var(--dsw-radius-lg); background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-secondary); }
 .sf-empty-title { margin:2px 0 0; color:var(--dsw-alias-label-primary); font-size:14px; font-weight:500; line-height:20px; overflow-wrap:anywhere; }
@@ -459,14 +534,12 @@ window.__ModuleLoader__.load({
 .sf-hint { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .sf-keycap { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:20px; padding:0 5px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-xs); background:var(--dsw-alias-bg-module-platform); color:var(--dsw-alias-label-secondary); font-size:11px; line-height:17px; }
 .sf-highlight { position:fixed; z-index:1100; pointer-events:none; box-sizing:border-box; border:0; border-radius:5px; background-color:transparent; background-image:linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent), color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent)); background-repeat:no-repeat; background-position:left center; background-size:100% 100%; box-shadow:none; animation:sf-highlight-sweep .45s cubic-bezier(.22,1,.36,1) both, sf-highlight-flash 1.1s ease-in-out .45s 3, sf-highlight-out .55s ease-in 3.95s forwards; }
-.sf-highlight.is-navigation { animation:sf-highlight-sweep .45s cubic-bezier(.22,1,.36,1) both, sf-highlight-flash 1.1s ease-in-out .45s 3; }
 .sf-highlight.is-fallback { border:0; border-radius:6px; background-image:linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent), color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, transparent)); }
 @keyframes sf-highlight-sweep { from { background-size:0% 100%; } to { background-size:100% 100%; } }
 @keyframes sf-highlight-flash { 0%, 100% { background-color:transparent; } 50% { background-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent); } }
 @keyframes sf-highlight-out { to { opacity:0; } }
 .sf-spotlight { position:fixed; z-index:1101; pointer-events:none; box-sizing:border-box; }
 .sf-spot-corner { position:absolute; width:20px; height:20px; box-sizing:border-box; border:0 solid color-mix(in srgb, var(--dsw-alias-brand-primary) 58%, transparent); opacity:.85; filter:drop-shadow(0 0 5px color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent)); animation:sf-spot-corner-in .38s cubic-bezier(.22,1,.36,1) both, sf-spot-corner-pulse 1.1s ease-in-out .45s 3, sf-spot-corner-out .5s ease-in 3.9s forwards; }
-.sf-spotlight.is-navigation .sf-spot-corner { animation:sf-spot-corner-in .38s cubic-bezier(.22,1,.36,1) both, sf-spot-corner-pulse 1.1s ease-in-out .45s 3; }
 .sf-spot-corner.is-tl { left:-14px; top:-14px; border-top-width:2px; border-left-width:2px; border-top-left-radius:6px; --sf-spot-x:-18px; --sf-spot-y:-18px; }
 .sf-spot-corner.is-tr { right:-14px; top:-14px; border-top-width:2px; border-right-width:2px; border-top-right-radius:6px; --sf-spot-x:18px; --sf-spot-y:-18px; }
 .sf-spot-corner.is-bl { left:-14px; bottom:-14px; border-bottom-width:2px; border-left-width:2px; border-bottom-left-radius:6px; --sf-spot-x:-18px; --sf-spot-y:18px; }
@@ -482,26 +555,50 @@ window.__ModuleLoader__.load({
 .sf-nav { position:fixed; left:50%; bottom:clamp(120px, 18vh, 220px); z-index:1110; display:flex; align-items:center; gap:6px; max-width:calc(100vw - 24px); padding:6px 8px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-lg); background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); box-shadow:var(--dsw-elevation-prominent); transform:translateX(-50%); flex-wrap:wrap; justify-content:center; }
 .sf-nav-position { padding:0 6px; color:var(--dsw-alias-label-primary); font-size:12px; line-height:20px; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .sf-nav-hint { color:var(--dsw-alias-label-tertiary); font-size:11px; line-height:18px; white-space:nowrap; }
-.sf-sound-row { display:flex; align-items:center; gap:8px; padding:16px 0; border-bottom:0.5px solid var(--dsw-alias-border-l2); box-sizing:border-box; }
-.sf-sound-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; padding-right:48px; }
+.sf-sound-setting { border-bottom:0.5px solid var(--dsw-alias-border-l2); }
+.sf-sound-row { display:flex; align-items:center; gap:16px; padding:16px 0; box-sizing:border-box; }
+.sf-sound-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
 .sf-sound-title { color:var(--dsw-alias-label-primary); font-size:14px; font-weight:400; line-height:22px; }
 .sf-sound-desc { color:var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size:12px; font-weight:400; line-height:18px; }
 .sf-sound-controls { flex:none; display:flex; align-items:center; gap:8px; }
-.sf-sound-trigger { display:inline-flex; align-items:center; gap:12px; height:36px; padding:0 14px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-md, 8px); background:var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2)); color:var(--dsw-alias-label-primary); font:inherit; font-size:14px; line-height:22px; cursor:pointer; transition:background-color .12s ease; }
-.sf-sound-trigger:hover { background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
-.sf-sound-trigger:focus-visible { outline:var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary))); outline-offset:2px; }
-.sf-sound-menu { position:fixed; z-index:1200; box-sizing:border-box; padding:4px; display:flex; flex-direction:column; gap:0; border:0; border-radius:var(--dsw-radius-lg, 12px); background:var(--dsw-menu-surface-fill, var(--dsw-alias-bg-overlay)); box-shadow:var(--dsw-elevation-prominent, 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent)); backdrop-filter:var(--dsw-menu-backdrop-filter, none); min-width:144px; max-width:min(360px, calc(100vw - 24px)); animation:sf-sound-menu-in .12s ease-out; }
-@keyframes sf-sound-menu-in { from { opacity:0; } to { opacity:1; } }
-.sf-sound-option { display:flex; align-items:center; gap:6px; width:100%; min-height:34px; padding:6px 8px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-md, 8px); background:transparent; color:var(--dsw-alias-label-primary); font:inherit; font-size:13px; line-height:20px; text-align:left; cursor:pointer; }
-.sf-sound-option:hover, .sf-sound-option:focus, .sf-sound-option:focus-visible { background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); outline:none; }
-.sf-sound-option-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.sf-sound-option .sf-icon { flex:none; color:var(--dsw-alias-label-primary); }
-.sf-sound-preview { display:inline-flex; align-items:center; justify-content:center; flex:none; height:36px; min-width:58px; padding:0 14px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-md, 8px); background:var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2)); color:var(--dsw-alias-label-primary); font:inherit; font-size:14px; line-height:22px; white-space:nowrap; cursor:pointer; transition:background-color .12s ease; }
-@media (hover: hover) {
-  .sf-sound-preview:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
-}
-.sf-sound-preview:disabled { cursor:not-allowed; opacity:.4; }
-.sf-sound-preview:focus-visible { outline:var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary))); outline-offset:2px; }
+.sf-sound-import { display:flex; align-items:flex-start; gap:8px; padding:0 0 8px; box-sizing:border-box; }
+.sf-sound-import-controls { flex:none; display:flex; align-items:center; gap:8px; }
+.sf-sound-file { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:18px; overflow-wrap:anywhere; }
+.sf-sound-import-status { font-size:12px; line-height:18px; }
+.sf-sound-import-status.is-success { color:var(--dsw-alias-state-success-primary); }
+.sf-sound-import-status.is-error { color:var(--dsw-alias-state-error-primary); }
+.sf-sound-manager { margin-top:2px; }
+.sf-sound-manage-count { color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; }
+.sf-sound-manager-body { display:flex; flex-direction:column; gap:8px; padding:8px 0 16px; box-sizing:border-box; }
+.sf-sound-manager-list { display:flex; flex-direction:column; }
+.sf-custom-sound-row { display:grid; grid-template-columns:minmax(0,1fr) 28px 28px 28px; grid-template-areas:"name edit play delete" "meta meta meta meta"; align-items:center; column-gap:4px; row-gap:1px; padding:8px 0; box-sizing:border-box; }
+.sf-custom-sound-row + .sf-custom-sound-row { border-top:0.5px solid var(--dsw-alias-border-l2); }
+.sf-custom-sound-main { min-width:0; display:contents; }
+.sf-custom-sound-name { grid-area:name; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-primary); font-size:14px; line-height:22px; }
+.sf-custom-sound-input { grid-area:name; width:100%; box-sizing:border-box; }
+.sf-custom-sound-native-input { height:32px; padding:0 10px; border:0.5px solid var(--dsw-alias-border-l4); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); font:inherit; font-size:14px; line-height:22px; }
+.sf-custom-sound-native-input:focus { outline:none; border-color:var(--dsw-alias-state-business-primary); }
+.sf-custom-sound-meta { grid-area:meta; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; }
+.sf-sound-empty { margin:0; color:var(--dsw-alias-label-tertiary); font-size:12px; line-height:18px; }
+.sf-sound-manager .sf-sound-icon-button { width:28px; height:28px; padding:0; color:var(--dsw-alias-label-tertiary); }
+.sf-sound-manager .sf-sound-icon-button:hover:not(:disabled) { color:var(--dsw-alias-label-primary); }
+.sf-sound-manager .sf-sound-icon-button.is-danger:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover-danger, var(--dsw-alias-interactive-bg-hover)); color:var(--dsw-alias-state-error-primary); }
+.sf-sound-action-edit { grid-area:edit; }
+.sf-sound-action-play { grid-area:play; }
+.sf-sound-action-delete { grid-area:delete; }
+.sf-sound-manager-toggle { display:inline-flex; align-items:center; gap:6px; width:fit-content; max-width:100%; margin-left:-4px; padding:2px 4px; border:0; border-radius:var(--dsw-radius-sm); background:transparent; color:var(--dsw-alias-label-tertiary); font:inherit; font-size:13px; line-height:20px; cursor:pointer; text-align:left; }
+.sf-sound-manager-toggle:hover { background:var(--dsw-alias-interactive-bg-hover); }
+.sf-sound-manager-toggle-label { flex:none; font-weight:500; color:var(--dsw-alias-label-primary); }
+.sf-sound-manager-toggle .sf-icon { color:var(--dsw-alias-label-primary); }
+.sf-plugin-settings { min-width:0; }
+.sf-replace-search-entry [data-sidebar-workspace-header] > div:has(input[type="text"]) button[aria-expanded] > svg,
+.sf-replace-search-entry [data-sidebar-workspace-header] + div:not([data-sidebar-list-area]) button > svg { display:none !important; }
+.sf-replace-search-entry [data-sidebar-workspace-header] > div:has(input[type="text"]) button[aria-expanded]::before,
+.sf-replace-search-entry [data-sidebar-workspace-header] + div:not([data-sidebar-list-area]) button::before { content:''; display:block; flex:none; width:14px; height:14px; background-color:currentColor; -webkit-mask-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjMDAwJyBzdHJva2Utd2lkdGg9JzEuOCcgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJz48Y2lyY2xlIGN4PScxMC44JyBjeT0nMTAuOCcgcj0nNS45Jy8+PHBhdGggZD0nTTE1LjIgMTUuMiAyMCAyMCcvPjxwYXRoIGQ9J004LjQgOS4yaDQuOE04LjQgMTEuOGgzLjUnIHN0cm9rZS13aWR0aD0nMS41Jy8+PC9zdmc+"); -webkit-mask-position:center; -webkit-mask-size:contain; -webkit-mask-repeat:no-repeat; mask-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjMDAwJyBzdHJva2Utd2lkdGg9JzEuOCcgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJz48Y2lyY2xlIGN4PScxMC44JyBjeT0nMTAuOCcgcj0nNS45Jy8+PHBhdGggZD0nTTE1LjIgMTUuMiAyMCAyMCcvPjxwYXRoIGQ9J004LjQgOS4yaDQuOE04LjQgMTEuOGgzLjUnIHN0cm9rZS13aWR0aD0nMS41Jy8+PC9zdmc+"); mask-position:center; mask-size:contain; mask-repeat:no-repeat; }
+.sf-replace-search-entry [data-sidebar-workspace-header] + div:not([data-sidebar-list-area]) button::before { width:18px; height:18px; }
+.sf-sound-controls .sf-sound-trigger { min-width:144px; max-width:200px; justify-content:space-between; gap:12px; }
+.sf-sound-trigger-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sf-sound-controls .sf-sound-preview { min-width:58px; }
 .sf-root button:focus-visible { outline:var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary))); outline-offset:2px; }
 @media (max-width: 760px) {
   .sf-root { padding:8px; }
@@ -520,13 +617,12 @@ window.__ModuleLoader__.load({
 }
 @media (max-width: 767px) {
   .sf-sound-row { flex-wrap:wrap; }
-  .sf-sound-text { padding-right:16px; }
+  .sf-sound-import { flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sf-dialog, .sf-backdrop, .sf-highlight, .sf-spot-corner, .sf-spinner,
   .sf-result, .sf-scope, .sf-close, .sf-clear, .sf-load-more, .sf-action,
-  .sf-locate, .sf-sidebar-trigger, .sf-header-trigger, .sf-sound-trigger,
-  .sf-sound-menu, .sf-sound-option, .sf-sound-preview, .sf-recent-chip,
+  .sf-locate, .sf-sidebar-trigger, .sf-header-trigger, .sf-recent-chip,
   .sf-nav, .sf-date-popover, .sf-date-day {
     animation:none !important; transition:none !important;
   }
@@ -555,6 +651,12 @@ window.__ModuleLoader__.load({
         .join('|')
     }
 
+    function phrasePattern(terms) {
+      const list = Array.isArray(terms) ? terms : [terms]
+      const parts = list.map(term => queryPattern(normalizeSearchText(term))).filter(Boolean)
+      return parts.length > 1 ? parts.join('\\s+') : ''
+    }
+
     function normalizeWithMap(value) {
       const source = String(value ?? '')
       let text = ''
@@ -574,8 +676,7 @@ window.__ModuleLoader__.load({
       return { text, starts, ends }
     }
 
-    function normalizedMatchRanges(value, terms, limit = Infinity) {
-      const pattern = termsPattern(terms)
+    function matchRangesForPattern(normalized, pattern, limit) {
       if (pattern === '') return []
       let regex
       try {
@@ -583,7 +684,6 @@ window.__ModuleLoader__.load({
       } catch {
         return []
       }
-      const normalized = normalizeWithMap(value)
       const ranges = []
       let match
       while ((match = regex.exec(normalized.text)) !== null) {
@@ -597,6 +697,12 @@ window.__ModuleLoader__.load({
         if (ranges.length >= limit) break
       }
       return ranges
+    }
+
+    function normalizedMatchRanges(value, terms, limit = Infinity) {
+      const normalized = normalizeWithMap(value)
+      const phrase = phrasePattern(terms)
+      return matchRangesForPattern(normalized, phrase !== '' ? phrase : termsPattern(terms), limit)
     }
 
     function highlightText(text, terms) {
@@ -751,6 +857,57 @@ window.__ModuleLoader__.load({
       return navigation !== null && navigation.total > 1 && navigation.sessionId === currentId
     }
 
+    function buildVirtualLayout(items, heights) {
+      const offsets = new Array(items.length + 1)
+      offsets[0] = 0
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index]
+        const measured = heights?.get(item.id)
+        const fallback = item.kind === 'session' ? VIRTUAL_ROW_SESSION : VIRTUAL_ROW_MESSAGE
+        const height = Number.isFinite(measured) && measured > 0 ? measured : fallback
+        offsets[index + 1] = offsets[index] + height + VIRTUAL_GAP
+      }
+      return {
+        offsets,
+        total: items.length === 0 ? 0 : Math.max(0, offsets[items.length] - VIRTUAL_GAP),
+      }
+    }
+
+    function virtualRange(offsets, scrollTop, viewportHeight, overscan = VIRTUAL_OVERSCAN) {
+      const count = Math.max(0, offsets.length - 1)
+      if (count === 0) return { start: 0, end: 0 }
+      const top = Math.max(0, scrollTop - overscan)
+      const bottom = Math.max(0, scrollTop) + Math.max(0, viewportHeight) + overscan
+      let low = 0
+      let high = count
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (offsets[middle + 1] <= top) low = middle + 1
+        else high = middle
+      }
+      const start = low
+      low = start
+      high = count
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (offsets[middle] < bottom) low = middle + 1
+        else high = middle
+      }
+      return { start, end: low }
+    }
+
+    function mergeResultPages(previous, page) {
+      if (previous === null || previous === undefined) return page
+      const seen = new Set((previous.items ?? []).map(item => item.id))
+      const items = [...(previous.items ?? [])]
+      for (const item of page.items ?? []) {
+        if (seen.has(item.id)) continue
+        seen.add(item.id)
+        items.push(item)
+      }
+      return { ...page, items, tookMs: previous.tookMs }
+    }
+
     function fallbackShortcutKeys(binding) {
       if (!binding) return ''
       const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/u.test(navigator.platform)
@@ -862,10 +1019,24 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function isCustomSoundValue(value) {
+      return value === CUSTOM_SOUND
+        || (typeof value === 'string' && value.startsWith(CUSTOM_SOUND_PREFIX) && value.length > CUSTOM_SOUND_PREFIX.length)
+    }
+
+    function customSoundValue(id) {
+      return `${CUSTOM_SOUND_PREFIX}${id}`
+    }
+
+    function customSoundId(value) {
+      if (typeof value !== 'string' || !value.startsWith(CUSTOM_SOUND_PREFIX)) return null
+      return value.slice(CUSTOM_SOUND_PREFIX.length) || null
+    }
+
     function readSoundSetting() {
       try {
         const value = localStorage.getItem(STORAGE_SOUND)
-        if (value === 'off' || SOUND_IDS.includes(value)) return value
+        if (value === 'off' || SOUND_IDS.includes(value) || isCustomSoundValue(value)) return value
       } catch {
         // Storage can be disabled; use the default sound.
       }
@@ -890,13 +1061,314 @@ window.__ModuleLoader__.load({
           return () => { listeners.delete(listener) }
         },
         set(value) {
-          if (value !== 'off' && !SOUND_IDS.includes(value)) return
+          if (value !== 'off' && !SOUND_IDS.includes(value) && !isCustomSoundValue(value)) return
           if (value === state) return
           state = value
           writeSoundSetting(value)
           for (const listener of [...listeners]) listener()
         },
       }
+    }
+
+    function readSearchEntrySetting() {
+      try {
+        return localStorage.getItem(STORAGE_SEARCH_ENTRY) === 'replace' ? 'replace' : 'default'
+      } catch {
+        return 'default'
+      }
+    }
+
+    function writeSearchEntrySetting(value) {
+      try {
+        localStorage.setItem(STORAGE_SEARCH_ENTRY, value === 'replace' ? 'replace' : 'default')
+      } catch {
+        // The selection still applies for this runtime.
+      }
+    }
+
+    function createSearchEntryStore() {
+      let state = readSearchEntrySetting()
+      const listeners = new Set()
+      return {
+        getSnapshot: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        set(value) {
+          const next = value === 'replace' ? 'replace' : 'default'
+          if (next === state) return
+          state = next
+          writeSearchEntrySetting(next)
+          for (const listener of [...listeners]) listener()
+        },
+      }
+    }
+
+    function customSoundError(code) {
+      const error = new Error(code)
+      error.code = code
+      return error
+    }
+
+    function customSoundFileIssue(file) {
+      if (!file || typeof file !== 'object' || !Number.isFinite(file.size) || file.size <= 0) return 'unsupported'
+      if (file.size > MAX_CUSTOM_SOUND_BYTES) return 'too-large'
+      const type = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+      const name = typeof file.name === 'string' ? file.name : ''
+      if (!type.startsWith('audio/') && !CUSTOM_SOUND_EXTENSIONS.test(name)) return 'unsupported'
+      return null
+    }
+
+    function soundImportErrorKey(error) {
+      switch (error?.code) {
+        case 'too-large': return 'soundImportTooLarge'
+        case 'too-long': return 'soundImportTooLong'
+        case 'name': return 'soundNameRequired'
+        case 'storage': return 'soundImportStorageFailed'
+        case 'unsupported': return 'soundImportUnsupported'
+        default: return 'soundImportFailed'
+      }
+    }
+
+    function openCustomSoundDb() {
+      return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+          reject(customSoundError('storage'))
+          return
+        }
+        let request
+        try {
+          request = indexedDB.open(CUSTOM_SOUND_DB, 1)
+        } catch {
+          reject(customSoundError('storage'))
+          return
+        }
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(CUSTOM_SOUND_STORE)) {
+            request.result.createObjectStore(CUSTOM_SOUND_STORE)
+          }
+        }
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(customSoundError('storage'))
+        request.onblocked = () => reject(customSoundError('storage'))
+      })
+    }
+
+    function customSoundTransactionDone(transaction) {
+      return new Promise((resolve, reject) => {
+        transaction.oncomplete = () => resolve()
+        transaction.onerror = () => reject(customSoundError('storage'))
+        transaction.onabort = () => reject(customSoundError('storage'))
+      })
+    }
+
+    async function readCustomSoundRecord(key) {
+      const db = await openCustomSoundDb()
+      try {
+        return await new Promise((resolve, reject) => {
+          const transaction = db.transaction(CUSTOM_SOUND_STORE, 'readonly')
+          const request = transaction.objectStore(CUSTOM_SOUND_STORE).get(key)
+          request.onsuccess = () => resolve(request.result ?? null)
+          request.onerror = () => reject(customSoundError('storage'))
+        })
+      } finally {
+        db.close()
+      }
+    }
+
+    async function writeCustomSoundRecord(key, record) {
+      const db = await openCustomSoundDb()
+      try {
+        const transaction = db.transaction(CUSTOM_SOUND_STORE, 'readwrite')
+        transaction.objectStore(CUSTOM_SOUND_STORE).put(record, key)
+        await customSoundTransactionDone(transaction)
+      } finally {
+        db.close()
+      }
+    }
+
+    async function deleteCustomSoundRecord(key) {
+      const db = await openCustomSoundDb()
+      try {
+        const transaction = db.transaction(CUSTOM_SOUND_STORE, 'readwrite')
+        transaction.objectStore(CUSTOM_SOUND_STORE).delete(key)
+        await customSoundTransactionDone(transaction)
+      } finally {
+        db.close()
+      }
+    }
+
+    function normalizeCustomSoundName(value, fallback = '') {
+      const name = String(value ?? '').replace(/\s+/gu, ' ').trim().slice(0, MAX_CUSTOM_SOUND_NAME_LENGTH)
+      return name || fallback
+    }
+
+    function createCustomSoundId() {
+      const uuid = globalThis.crypto?.randomUUID?.()
+      return `sound-${uuid ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`
+    }
+
+    function normalizeCustomSoundItem(record) {
+      if (!record || typeof record !== 'object') return null
+      const id = typeof record.id === 'string' ? record.id.trim().slice(0, 200) : ''
+      if (id === '') return null
+      if (!record.blob || typeof record.blob.arrayBuffer !== 'function') return null
+      return {
+        id,
+        blob: record.blob,
+        name: normalizeCustomSoundName(record.name, 'custom-audio'),
+        size: Number(record.size) || record.blob.size || 0,
+        duration: Number(record.duration) || 0,
+        type: typeof record.type === 'string' ? record.type : '',
+      }
+    }
+
+    function normalizeCustomSoundLibrary(record) {
+      if (!record || record.version !== CUSTOM_SOUND_LIBRARY_VERSION || !Array.isArray(record.items)) return null
+      const sounds = []
+      const seen = new Set()
+      for (const raw of record.items) {
+        const item = normalizeCustomSoundItem(raw)
+        if (item === null || seen.has(item.id)) continue
+        seen.add(item.id)
+        sounds.push(item)
+      }
+      return sounds
+    }
+
+    async function writeCustomSoundLibrary(sounds) {
+      await writeCustomSoundRecord(CUSTOM_SOUND_LIBRARY_KEY, {
+        version: CUSTOM_SOUND_LIBRARY_VERSION,
+        items: sounds,
+      })
+      try {
+        await deleteCustomSoundRecord(CUSTOM_SOUND_KEY)
+      } catch {
+        // The new library is already saved; the legacy key is harmless if cleanup fails.
+      }
+    }
+
+    async function readCustomSoundLibrary() {
+      const library = normalizeCustomSoundLibrary(await readCustomSoundRecord(CUSTOM_SOUND_LIBRARY_KEY))
+      if (library !== null) return library
+      const legacyRecord = await readCustomSoundRecord(CUSTOM_SOUND_KEY)
+      if (legacyRecord === null) return []
+      const legacy = normalizeCustomSoundItem({ ...legacyRecord, id: createCustomSoundId() })
+      if (legacy === null) return []
+      await writeCustomSoundLibrary([legacy])
+      return [legacy]
+    }
+
+    function createCustomSoundStore() {
+      let state = { status: 'loading', sounds: [] }
+      let loadPromise = null
+      let revision = 0
+      const listeners = new Set()
+      const publish = (next) => {
+        state = next
+        for (const listener of [...listeners]) listener()
+      }
+      const load = () => {
+        if (loadPromise === null) {
+          const at = revision
+          loadPromise = readCustomSoundLibrary().then(
+            sounds => {
+              if (revision === at) publish({ status: 'ready', sounds })
+            },
+            error => {
+              console.warn('[session-finder] could not load custom sounds:', error)
+              if (revision === at) publish({ status: 'error', sounds: [] })
+            },
+          )
+        }
+        return loadPromise
+      }
+      const commit = async (sounds) => {
+        await writeCustomSoundLibrary(sounds)
+        revision += 1
+        loadPromise = Promise.resolve()
+        publish({ status: 'ready', sounds })
+      }
+      return {
+        getSnapshot: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        load,
+        async add(record) {
+          await load()
+          if (state.status === 'error') throw customSoundError('storage')
+          const item = normalizeCustomSoundItem({ ...record, id: createCustomSoundId() })
+          if (item === null) throw customSoundError('unsupported')
+          await commit([...state.sounds, item])
+          return item
+        },
+        async rename(id, name) {
+          await load()
+          if (state.status === 'error') throw customSoundError('storage')
+          const normalized = normalizeCustomSoundName(name)
+          if (normalized === '') throw customSoundError('name')
+          const index = state.sounds.findIndex(sound => sound.id === id)
+          if (index < 0) return null
+          if (state.sounds[index].name === normalized) return state.sounds[index]
+          const sounds = state.sounds.map((sound, at) => (
+            at === index ? { ...sound, name: normalized } : sound
+          ))
+          await commit(sounds)
+          return sounds[index]
+        },
+        async remove(id) {
+          await load()
+          if (state.status === 'error') throw customSoundError('storage')
+          const sounds = state.sounds.filter(sound => sound.id !== id)
+          if (sounds.length === state.sounds.length) return false
+          await commit(sounds)
+          return true
+        },
+        async clear() {
+          await load()
+          if (state.status === 'error') throw customSoundError('storage')
+          await commit([])
+        },
+      }
+    }
+
+    async function inspectCustomSoundFile(file) {
+      const issue = customSoundFileIssue(file)
+      if (issue !== null) throw customSoundError(issue)
+      const AudioContextClass = window.AudioContext ?? window.webkitAudioContext
+      if (typeof AudioContextClass !== 'function') throw customSoundError('unsupported')
+      let context
+      try {
+        context = new AudioContextClass()
+      } catch {
+        throw customSoundError('unsupported')
+      }
+      try {
+        const buffer = await context.decodeAudioData(await file.arrayBuffer())
+        if (!Number.isFinite(buffer.duration) || buffer.duration <= 0) throw customSoundError('unsupported')
+        if (buffer.duration > MAX_CUSTOM_SOUND_SECONDS) throw customSoundError('too-long')
+        return {
+          blob: file,
+          name: normalizeCustomSoundName(file.name, 'custom-audio'),
+          size: file.size,
+          duration: buffer.duration,
+          type: typeof file.type === 'string' ? file.type : '',
+        }
+      } catch (error) {
+        if (error?.code) throw error
+        throw customSoundError('unsupported')
+      } finally {
+        try { await context.close?.() } catch {}
+      }
+    }
+
+    function formatCustomSoundSize(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return ''
+      if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     }
 
     function tone(context, output, frequency, start, duration, type, level) {
@@ -913,9 +1385,55 @@ window.__ModuleLoader__.load({
       oscillator.stop(start + duration + 0.04)
     }
 
-    function createSoundPlayer() {
+    function createSoundPlayer(customSoundStore) {
       let context = null
       let output = null
+      const customBuffers = new Map()
+      let activePlayback = null
+      let playingId = null
+      let playGeneration = 0
+      let endTimer = null
+      const listeners = new Set()
+      const notify = () => {
+        for (const listener of [...listeners]) listener()
+      }
+      const setPlaying = (id) => {
+        if (playingId === id) return
+        playingId = id
+        notify()
+      }
+      const clearEndTimer = () => {
+        if (endTimer === null) return
+        clearTimeout(endTimer)
+        endTimer = null
+      }
+      const stopPlayback = (notifyListeners = true) => {
+        playGeneration += 1
+        clearEndTimer()
+        const playback = activePlayback
+        activePlayback = null
+        if (playback !== null) {
+          try { playback.source?.stop?.() } catch {}
+          try { playback.gain.gain.setValueAtTime(0, playback.ctx.currentTime) } catch {}
+          try { playback.gain.disconnect?.() } catch {}
+        }
+        if (notifyListeners) setPlaying(null)
+      }
+      const beginPlayback = (ctx, out, id, duration) => {
+        stopPlayback(false)
+        const generation = playGeneration
+        const gain = ctx.createGain()
+        gain.gain.value = 1
+        gain.connect(out)
+        activePlayback = { ctx, gain, source: null, generation }
+        setPlaying(id)
+        endTimer = setTimeout(() => {
+          endTimer = null
+          if (activePlayback?.generation === generation) stopPlayback(true)
+        }, Math.max(120, Math.round(duration * 1000) + 60))
+        endTimer?.unref?.()
+        return { gain, generation }
+      }
       const presets = {
         chime(ctx, out, start) {
           tone(ctx, out, 880, start, 0.34, 'sine', 0.2)
@@ -936,6 +1454,7 @@ window.__ModuleLoader__.load({
           tone(ctx, out, 880, start + 0.15, 0.14, 'triangle', 0.14)
         },
       }
+      const presetDurations = { chime: 0.55, bell: 0.78, soft: 0.85, pulse: 0.32 }
       const ensure = () => {
         if (context !== null) {
           if (context.state === 'suspended') void context.resume().catch(() => {})
@@ -954,19 +1473,83 @@ window.__ModuleLoader__.load({
         const preset = presets[id]
         if (preset) preset(ctx, out, ctx.currentTime + 0.01)
       }
-      const play = (id) => {
-        if (id === 'off') return
+      const playPreset = (ctx, out, id) => {
+        const playback = beginPlayback(ctx, out, id, presetDurations[id] ?? 0.6)
+        playNow(ctx, playback.gain, id)
+      }
+      const playCustom = async (id) => {
         const audio = ensure()
         if (audio === null) return
-        if (audio.ctx.state === 'suspended') {
-          void audio.ctx.resume().then(() => playNow(audio.ctx, audio.out, id)).catch(() => {})
+        stopPlayback(true)
+        const generation = playGeneration
+        if (customSoundStore.getSnapshot().status === 'loading') await customSoundStore.load()
+        const sounds = customSoundStore.getSnapshot().sounds ?? []
+        const soundId = customSoundId(id)
+        const record = soundId === null ? sounds[0] : sounds.find(sound => sound.id === soundId)
+        if (generation !== playGeneration) return
+        if (!record?.blob) {
+          playPreset(audio.ctx, audio.out, DEFAULT_SOUND)
           return
         }
-        playNow(audio.ctx, audio.out, id)
+        try {
+          let entry = customBuffers.get(record.blob)
+          if (entry === undefined) {
+            if (customBuffers.size >= 4) {
+              const oldest = customBuffers.keys().next().value
+              customBuffers.delete(oldest)
+            }
+            entry = { promise: record.blob.arrayBuffer().then(bytes => audio.ctx.decodeAudioData(bytes)) }
+            customBuffers.set(record.blob, entry)
+          }
+          const buffer = await entry.promise
+          if (!buffer || generation !== playGeneration) return
+          if (audio.ctx.state === 'suspended') await audio.ctx.resume().catch(() => {})
+          if (generation !== playGeneration) return
+          const playback = beginPlayback(audio.ctx, audio.out, id, buffer.duration || 0.6)
+          const source = audio.ctx.createBufferSource()
+          source.buffer = buffer
+          source.connect(playback.gain)
+          playback.source = source
+          source.start()
+        } catch (error) {
+          if (generation !== playGeneration) return
+          customBuffers.delete(record.blob)
+          console.warn('[session-finder] could not play custom sound:', error)
+          playPreset(audio.ctx, audio.out, DEFAULT_SOUND)
+        }
+      }
+      const play = (id) => {
+        if (id === 'off') {
+          stopPlayback(true)
+          return
+        }
+        if (isCustomSoundValue(id)) {
+          void playCustom(id)
+          return
+        }
+        const audio = ensure()
+        if (audio === null) return
+        stopPlayback(true)
+        const generation = playGeneration
+        const start = () => {
+          if (generation !== playGeneration) return
+          playPreset(audio.ctx, audio.out, id)
+        }
+        if (audio.ctx.state === 'suspended') {
+          void audio.ctx.resume().then(start).catch(() => {})
+          return
+        }
+        start()
       }
       return {
         unlock() { ensure() },
         play,
+        stop() { stopPlayback(true) },
+        getSnapshot: () => playingId,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
       }
     }
 
@@ -1128,7 +1711,7 @@ window.__ModuleLoader__.load({
     function findQueryRange(element, terms) {
       const first = findQueryRanges(element, terms, 1)[0]
       if (first) return first
-      const pattern = termsPattern(terms)
+      const pattern = phrasePattern(terms) || termsPattern(terms)
       if (pattern === '' || element === null) return null
       let regex
       try {
@@ -1413,6 +1996,54 @@ window.__ModuleLoader__.load({
       h('path', { d: 'm5.5 12.5 4.2 4.2 8.8-9.2', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }))
     }
 
+    function PlayIcon({ size = 14 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('path', { d: 'M8 6.5v11l9-5.5-9-5.5Z', stroke: 'currentColor', strokeWidth: 1.7, strokeLinejoin: 'round' }))
+    }
+
+    function StopIcon({ size = 14 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('rect', { x: 6.5, y: 6.5, width: 11, height: 11, rx: 1.5, fill: 'currentColor' }))
+    }
+
+    function EditIcon({ size = 14 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('path', { d: 'm14.8 5.2 4 4M6 18l1.1-4.1L16.4 4.6a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L10.1 16.9 6 18Z', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function TrashIcon({ size = 14 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('path', { d: 'M5 7h14M9 7V5h6v2M7 7l.8 11h8.4L17 7M10 10.5v4M14 10.5v4', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function PlusIcon({ size = 14 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('path', { d: 'M12 5v14M5 12h14', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' }))
+    }
+
+    function ChevronRightIcon({ size = 16 }) {
+      return h('svg', {
+        className: 'sf-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+      h('path', { d: 'm9 6 6 6-6 6', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
     function ToastSuccessIcon({ size = 18 }) {
       return h('svg', {
         className: 'sf-icon sf-toast-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
@@ -1432,7 +2063,9 @@ window.__ModuleLoader__.load({
       h('circle', { cx: 12, cy: 16.2, r: 1, fill: 'currentColor' }))
     }
 
-    function SidebarSearchTrigger({ store, t, wide }) {
+    function SidebarSearchTrigger({ store, searchEntryStore, t, wide }) {
+      const entryMode = useSyncExternalStore(searchEntryStore.subscribe, searchEntryStore.getSnapshot)
+      if (entryMode === 'replace') return null
       return h('button', {
         type: 'button',
         className: `sf-sidebar-trigger${wide ? '' : ' is-rail'}`,
@@ -1441,6 +2074,17 @@ window.__ModuleLoader__.load({
       },
       h(SearchIcon, { size: 18 }),
       h('span', { className: 'sf-trigger-label' }, t('sidebarLabel')))
+    }
+
+    function findReplacedSearchButton(target) {
+      if (!(target instanceof Element)) return null
+      const wideButton = target.closest(
+        '[data-sidebar-workspace-header] > div:has(input[type="text"]) button[aria-expanded]',
+      )
+      if (wideButton !== null) return wideButton
+      return target.closest(
+        '[data-sidebar-workspace-header] + div:not([data-sidebar-list-area]) button',
+      )
     }
 
     function SessionSearchTrigger({ store, t, sessionId }) {
@@ -1452,142 +2096,390 @@ window.__ModuleLoader__.load({
       }, h(SearchIcon, { size: 17 }))
     }
 
-    function SoundSettingsRow({ soundStore, player, t, useDocumentPortal }) {
-      const value = useSyncExternalStore(soundStore.subscribe, soundStore.getSnapshot)
+    function CustomSoundManager({ soundStore, customSoundStore, player, selectedValue, t }) {
+      const customState = useSyncExternalStore(customSoundStore.subscribe, customSoundStore.getSnapshot)
+      const playing = useSyncExternalStore(player.subscribe, player.getSnapshot)
       const [open, setOpen] = useState(false)
-      const [position, setPosition] = useState({ top: 0, right: 0, minWidth: 144 })
-      const triggerRef = useRef(null)
-      const menuRef = useRef(null)
-      const DocumentPortal = typeof useDocumentPortal === 'function' ? useDocumentPortal() : null
-      const options = [
-        ['chime', 'soundChime'],
-        ['bell', 'soundBell'],
-        ['soft', 'soundSoft'],
-        ['pulse', 'soundPulse'],
-        ['off', 'soundOff'],
-      ]
-      const selectedKey = options.find(([id]) => id === value)?.[1] ?? 'soundChime'
-      const selectedLabel = t(selectedKey)
-
-      const closeMenu = (returnFocus = true) => {
-        setOpen(false)
-        if (returnFocus) triggerRef.current?.focus()
-      }
-
-      const openMenu = () => {
-        const rect = triggerRef.current?.getBoundingClientRect()
-        if (!rect) return
-        const spaceBelow = window.innerHeight - rect.bottom
-        const openAbove = spaceBelow < 210 && rect.top > spaceBelow
-        const next = {
-          right: Math.max(8, window.innerWidth - rect.right),
-          minWidth: Math.max(rect.width, 144),
-        }
-        if (openAbove) next.bottom = window.innerHeight - rect.top + 4
-        else next.top = rect.bottom + 4
-        setPosition(next)
-        setOpen(true)
-      }
+      const [editingId, setEditingId] = useState(null)
+      const [drafts, setDrafts] = useState({})
+      const [busyId, setBusyId] = useState(null)
+      const [message, setMessage] = useState(null)
+      const sounds = customState.sounds ?? []
+      const selectedId = customSoundId(selectedValue)
+        ?? (selectedValue === CUSTOM_SOUND ? sounds[0]?.id ?? null : null)
+      const playGlyph = primitives?.IconPlayOutlineRegular ?? PlayIcon
+      const stopGlyph = primitives?.IconStopFillRegular ?? StopIcon
+      const editGlyph = primitives?.IconEditOutlineRegular ?? EditIcon
+      const trashGlyph = primitives?.IconTrashOutlineRegular ?? TrashIcon
+      const chevronGlyph = open
+        ? (primitives?.IconChevronDownOutlineRegular ?? ChevronIcon)
+        : (primitives?.IconChevronRightOutlineRegular ?? ChevronRightIcon)
 
       useEffect(() => {
-        if (!open) return undefined
-        const onPointerDown = (event) => {
-          if (triggerRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return
-          setOpen(false)
-        }
-        const onResize = () => { setOpen(false) }
-        document.addEventListener('pointerdown', onPointerDown, true)
-        window.addEventListener('resize', onResize)
-        return () => {
-          document.removeEventListener('pointerdown', onPointerDown, true)
-          window.removeEventListener('resize', onResize)
-        }
-      }, [open])
-
-      useEffect(() => {
-        if (!open) return undefined
-        const frame = requestAnimationFrame(() => {
-          const items = [...(menuRef.current?.querySelectorAll('[role="menuitemradio"]') ?? [])]
-          const selected = items.find(item => item.getAttribute('aria-checked') === 'true') ?? items[0]
-          selected?.focus()
+        setDrafts(previous => {
+          const ids = new Set(sounds.map(sound => sound.id))
+          const next = {}
+          let changed = false
+          for (const [id, value] of Object.entries(previous)) {
+            if (ids.has(id)) next[id] = value
+            else changed = true
+          }
+          return changed ? next : previous
         })
-        return () => cancelAnimationFrame(frame)
-      }, [open])
+      }, [sounds])
 
-      const handleMenuKeyDown = (event) => {
-        const items = [...(menuRef.current?.querySelectorAll('[role="menuitemradio"]') ?? [])]
-        if (items.length === 0) return
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          closeMenu(true)
+      const commitName = async (sound) => {
+        const hasDraft = Object.prototype.hasOwnProperty.call(drafts, sound.id)
+        const draft = hasDraft ? drafts[sound.id] : sound.name
+        setEditingId(current => current === sound.id ? null : current)
+        if (!hasDraft) return
+        const name = normalizeCustomSoundName(draft)
+        if (name === '' || name === sound.name) {
+          if (name === '') setMessage({ tone: 'error', key: 'soundNameRequired' })
+          setDrafts(previous => {
+            const next = { ...previous }
+            delete next[sound.id]
+            return next
+          })
           return
         }
-        if (event.key === 'Tab') {
-          event.preventDefault()
-          closeMenu(true)
-          return
+        setBusyId(sound.id)
+        setMessage(null)
+        try {
+          await customSoundStore.rename(sound.id, name)
+        } catch (error) {
+          console.warn('[session-finder] custom sound rename failed:', error)
+          setMessage({ tone: 'error', key: soundImportErrorKey(error) })
+        } finally {
+          setBusyId(null)
+          setDrafts(previous => {
+            const next = { ...previous }
+            delete next[sound.id]
+            return next
+          })
         }
-        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-        event.preventDefault()
-        const current = items.indexOf(document.activeElement)
-        let next = current
-        if (event.key === 'ArrowDown') next = (current + 1 + items.length) % items.length
-        else if (event.key === 'ArrowUp') next = (current - 1 + items.length) % items.length
-        else if (event.key === 'Home') next = 0
-        else next = items.length - 1
-        items[next]?.focus()
       }
+
+      const removeSound = async (sound) => {
+        if (busyId !== null) return
+        if (player.getSnapshot?.() === customSoundValue(sound.id)) player.stop?.()
+        setBusyId(sound.id)
+        setMessage(null)
+        try {
+          await customSoundStore.remove(sound.id)
+          const current = soundStore.getSnapshot()
+          if (customSoundId(current) === sound.id || (current === CUSTOM_SOUND && selectedId === sound.id)) {
+            soundStore.set(DEFAULT_SOUND)
+          }
+          setMessage({ tone: 'success', key: 'soundRemoved' })
+        } catch (error) {
+          console.warn('[session-finder] custom sound removal failed:', error)
+          setMessage({ tone: 'error', key: 'soundImportStorageFailed' })
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const body = h('div', { id: 'sf-sound-manager-body', className: 'sf-sound-manager-body' },
+        customState.status === 'loading' && h('p', { className: 'sf-sound-file' }, t('soundLoading')),
+        customState.status === 'error' && h('p', {
+          className: 'sf-sound-import-status is-error', role: 'alert',
+        }, t('soundImportStorageFailed')),
+        customState.status === 'ready' && sounds.length === 0 && h('p', {
+          className: 'sf-sound-empty',
+        }, t('soundManageEmpty')),
+        sounds.length > 0 && h('div', { className: 'sf-sound-manager-list' },
+          sounds.map((sound, index) => {
+            const name = Object.prototype.hasOwnProperty.call(drafts, sound.id) ? drafts[sound.id] : sound.name
+            const meta = [
+              selectedId === sound.id ? t('soundCurrent') : '',
+              `${sound.duration.toFixed(1)}s`,
+              formatCustomSoundSize(sound.size),
+            ].filter(Boolean).join(' · ')
+            const editing = editingId === sound.id
+            const previewing = playing === customSoundValue(sound.id)
+            const inputProps = {
+              value: name,
+              autoFocus: true,
+              maxLength: MAX_CUSTOM_SOUND_NAME_LENGTH,
+              placeholder: t('soundNamePlaceholder'),
+              'aria-label': `${t('soundNameLabel')} ${index + 1}`,
+              disabled: busyId === sound.id,
+              onChange: (event) => {
+                const next = event.target.value
+                setDrafts(previous => ({ ...previous, [sound.id]: next }))
+              },
+              onBlur: () => { void commitName(sound) },
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                event.currentTarget.blur()
+              },
+            }
+            return h('div', { key: sound.id, className: 'sf-custom-sound-row' },
+              h('div', { className: 'sf-custom-sound-main' },
+                editing
+                  ? primitives?.Input
+                    ? h(primitives.Input, { ...inputProps, className: 'sf-custom-sound-input' })
+                    : h('input', {
+                      ...inputProps,
+                      type: 'text',
+                      className: 'sf-custom-sound-input sf-custom-sound-native-input',
+                    })
+                  : h('div', { className: 'sf-custom-sound-name', title: sound.name }, sound.name),
+                h('span', { className: 'sf-custom-sound-meta' }, meta)),
+              h(primitives.Button, {
+                variant: 'ghost',
+                size: 'sm',
+                className: 'sf-sound-icon-button sf-sound-action-edit',
+                title: t('soundEdit'),
+                'aria-label': `${t('soundEdit')}: ${sound.name}`,
+                disabled: busyId === sound.id || editing,
+                icon: h(editGlyph, { size: 14 }),
+                onClick: () => {
+                  setEditingId(sound.id)
+                  setDrafts(previous => ({ ...previous, [sound.id]: sound.name }))
+                  setMessage(null)
+                },
+              }),
+              h(primitives.Button, {
+                variant: 'ghost',
+                size: 'sm',
+                className: 'sf-sound-icon-button sf-sound-action-play',
+                title: previewing ? t('soundStopPreview') : t('soundPreview'),
+                'aria-label': `${previewing ? t('soundStopPreview') : t('soundPreview')}: ${sound.name}`,
+                disabled: busyId === sound.id,
+                icon: h(previewing ? stopGlyph : playGlyph, { size: 14 }),
+                onClick: () => {
+                  if (previewing) player.stop?.()
+                  else player.play(customSoundValue(sound.id))
+                },
+              }),
+              h(primitives.Button, {
+                variant: 'ghost',
+                size: 'sm',
+                className: 'sf-sound-icon-button sf-sound-action-delete is-danger',
+                title: t('soundRemove'),
+                'aria-label': `${t('soundRemove')}: ${sound.name}`,
+                disabled: busyId === sound.id,
+                icon: h(trashGlyph, { size: 14 }),
+                onClick: () => { void removeSound(sound) },
+              }))
+          })),
+        message && h('p', {
+          className: `sf-sound-import-status is-${message.tone}`,
+          role: message.tone === 'error' ? 'alert' : 'status',
+        }, t(message.key)))
+
+      return h('div', { className: 'sf-sound-manager' },
+        h('button', {
+          type: 'button',
+          className: 'sf-sound-manager-toggle',
+          'aria-expanded': open,
+          'aria-controls': 'sf-sound-manager-body',
+          onClick: () => { setOpen(value => !value) },
+        },
+        h('span', { className: 'sf-sound-manager-toggle-label' }, t('soundManageTitle')),
+        h('span', { className: 'sf-sound-manage-count' }, t('soundManageCount', { count: sounds.length })),
+        h(chevronGlyph, { size: 16 })),
+        open && body)
+    }
+
+    function SoundSettingsRow({ soundStore, customSoundStore, player, t, allowImport = false }) {
+      const value = useSyncExternalStore(soundStore.subscribe, soundStore.getSnapshot)
+      const customState = useSyncExternalStore(customSoundStore.subscribe, customSoundStore.getSnapshot)
+      const [open, setOpen] = useState(false)
+      const [importing, setImporting] = useState(false)
+      const [importMessage, setImportMessage] = useState(null)
+      const fileInputRef = useRef(null)
+      const sounds = customState.sounds ?? []
+      const selectedCustomId = customSoundId(value)
+      const selectedCustom = selectedCustomId !== null
+        ? sounds.find(sound => sound.id === selectedCustomId) ?? null
+        : value === CUSTOM_SOUND ? sounds[0] ?? null : null
+      const options = [
+        { id: 'chime', label: t('soundChime') },
+        { id: 'bell', label: t('soundBell') },
+        { id: 'soft', label: t('soundSoft') },
+        { id: 'pulse', label: t('soundPulse') },
+        ...sounds.map(sound => ({ id: customSoundValue(sound.id), label: sound.name })),
+        { id: 'off', label: t('soundOff') },
+      ]
+      const selectedOption = options.find(option => option.id === value)
+      const selectedLabel = selectedCustom?.name ?? selectedOption?.label ?? t('soundCustom')
+      const plusGlyph = primitives?.IconPlusOutlineRegular ?? PlusIcon
 
       const select = (id) => {
         soundStore.set(id)
         if (id !== 'off') player.play(id)
-        closeMenu(true)
+        setOpen(false)
       }
 
-      const menu = open && h('div', {
-        ref: menuRef,
-        id: 'sf-sound-menu',
-        className: 'sf-sound-menu',
-        role: 'menu',
-        'aria-label': t('soundSelectLabel'),
-        style: position,
-        onKeyDown: handleMenuKeyDown,
-      }, options.map(([id, key]) => h('button', {
-        key: id,
-        type: 'button',
-        role: 'menuitemradio',
-        'aria-checked': id === value,
-        tabIndex: -1,
-        className: 'sf-sound-option',
-        onClick: () => select(id),
-      },
-      h('span', { className: 'sf-sound-option-label' }, t(key)),
-      id === value && h(CheckIcon, { size: 14 }))))
+      const importCustomSounds = async (event) => {
+        const files = Array.from(event.target.files ?? [])
+        event.target.value = ''
+        if (files.length === 0) return
+        setImporting(true)
+        setImportMessage(null)
+        let imported = 0
+        let lastAdded = null
+        let firstError = null
+        try {
+          for (const file of files) {
+            try {
+              const record = await inspectCustomSoundFile(file)
+              const added = await customSoundStore.add(record)
+              imported += 1
+              lastAdded = added
+            } catch (error) {
+              if (firstError === null) firstError = error
+              console.warn('[session-finder] custom sound import failed:', error)
+            }
+          }
+          if (lastAdded !== null) {
+            const nextValue = customSoundValue(lastAdded.id)
+            soundStore.set(nextValue)
+            player.play(nextValue)
+          }
+          if (firstError !== null && imported === 0) {
+            setImportMessage({ tone: 'error', key: soundImportErrorKey(firstError) })
+          } else if (firstError !== null) {
+            setImportMessage({
+              tone: 'error',
+              key: 'soundImportPartial',
+              params: { imported, failed: files.length - imported },
+            })
+          } else {
+            setImportMessage({ tone: 'success', key: 'soundImportSuccess' })
+          }
+        } finally {
+          setImporting(false)
+        }
+      }
 
+      return h('div', { className: 'sf-sound-setting' },
+        h('div', { className: 'sf-sound-row' },
+          h('div', { className: 'sf-sound-text' },
+            h('div', { className: 'sf-sound-title' }, t('soundTitle')),
+            h('div', { className: 'sf-sound-desc', id: 'sf-sound-description' }, t('soundDescription'))),
+          h('div', { className: 'sf-sound-controls' },
+            h(primitives.Menu, {
+              open,
+              onClose: () => { setOpen(false) },
+              items: options,
+              selectedId: selectedOption?.id ?? value,
+              onSelect: select,
+              portal: true,
+              autoFocus: true,
+              anchor: h(primitives.Button, {
+                variant: 'outline',
+                size: 'md',
+                className: 'sf-sound-trigger',
+                'aria-haspopup': 'menu',
+                'aria-expanded': open,
+                'aria-label': `${t('soundSelectLabel')}: ${selectedLabel}`,
+                'aria-describedby': 'sf-sound-description',
+                onClick: () => { setOpen(previous => !previous) },
+              },
+              h('span', { className: 'sf-sound-trigger-label' }, selectedLabel),
+              h(ChevronIcon, { size: 16 })),
+            }),
+            h(primitives.Button, {
+              variant: 'outline',
+              size: 'md',
+              className: 'sf-sound-preview',
+              disabled: value === 'off',
+              onClick: () => player.play(value),
+            }, t('soundPreview')))),
+        allowImport && h(React.Fragment, null,
+          h('div', { className: 'sf-sound-import' },
+            h('div', { className: 'sf-sound-text' },
+              h('div', { className: 'sf-sound-title' }, t('soundImportTitle')),
+              h('div', { className: 'sf-sound-desc' }, t('soundImportHint')),
+              customState.status === 'loading' && h('div', { className: 'sf-sound-file' }, t('soundLoading')),
+              customState.status === 'error' && h('div', {
+                className: 'sf-sound-import-status is-error', role: 'alert',
+              }, t('soundImportStorageFailed')),
+              importMessage && h('div', {
+                className: `sf-sound-import-status is-${importMessage.tone}`,
+                role: importMessage.tone === 'error' ? 'alert' : 'status',
+              }, t(importMessage.key, importMessage.params))),
+            h('div', { className: 'sf-sound-import-controls' },
+              h('input', {
+                ref: fileInputRef,
+                type: 'file',
+                accept: CUSTOM_SOUND_ACCEPT,
+                multiple: true,
+                style: { display: 'none' },
+                onChange: importCustomSounds,
+              }),
+              h(primitives.Button, {
+                variant: 'outline',
+                size: 'md',
+                className: 'sf-sound-preview',
+                disabled: importing || customState.status === 'error',
+                icon: h(plusGlyph, { size: 16 }),
+                onClick: () => {
+                  setImportMessage(null)
+                  setOpen(false)
+                  fileInputRef.current?.click()
+                },
+              }, importing ? t('soundImporting') : t('soundImport')))),
+          h(CustomSoundManager, {
+            soundStore, customSoundStore, player, selectedValue: value, t,
+          })))
+    }
+
+    function SearchEntrySettingsRow({ searchEntryStore, t }) {
+      const mode = useSyncExternalStore(searchEntryStore.subscribe, searchEntryStore.getSnapshot)
+      const checked = mode === 'replace'
+      const [busy, setBusy] = useState(false)
+      const pendingRef = useRef(null)
+      const descriptionId = 'sf-search-entry-description'
+      useEffect(() => () => {
+        if (pendingRef.current !== null) window.clearTimeout(pendingRef.current)
+      }, [])
+      const onChange = (next) => {
+        if (busy) return
+        setBusy(true)
+        pendingRef.current = window.setTimeout(() => {
+          pendingRef.current = null
+          searchEntryStore.set(next ? 'replace' : 'default')
+          setBusy(false)
+        }, 220)
+      }
       return h('div', { className: 'sf-sound-row' },
         h('div', { className: 'sf-sound-text' },
-          h('div', { className: 'sf-sound-title' }, t('soundTitle')),
-          h('div', { className: 'sf-sound-desc', id: 'sf-sound-description' }, t('soundDescription'))),
+          h('div', { className: 'sf-sound-title' }, t('searchEntryTitle')),
+          h('div', { className: 'sf-sound-desc', id: descriptionId }, t('searchEntryDescription'))),
         h('div', { className: 'sf-sound-controls' },
-          h('button', {
-            ref: triggerRef,
-            type: 'button',
-            className: 'sf-sound-trigger',
-            'aria-haspopup': 'menu',
-            'aria-expanded': open,
-            'aria-controls': 'sf-sound-menu',
-            'aria-label': `${t('soundSelectLabel')}: ${selectedLabel}`,
-            'aria-describedby': 'sf-sound-description',
-            onClick: () => { if (open) closeMenu(false); else openMenu() },
-          }, h('span', null, selectedLabel), h(ChevronIcon, { size: 16 })),
-          h('button', {
-            type: 'button',
-            className: 'sf-sound-preview',
-            disabled: value === 'off',
-            onClick: () => player.play(value),
-          }, t('soundPreview'))),
-        DocumentPortal ? h(DocumentPortal, null, menu) : menu)
+          primitives?.Switch
+            ? h(primitives.Switch, {
+              checked,
+              disabled: busy,
+              label: t('searchEntryLabel'),
+              describedBy: descriptionId,
+              onChange,
+            })
+            : h('input', {
+              type: 'checkbox',
+              checked,
+              disabled: busy,
+              'aria-label': t('searchEntryLabel'),
+              'aria-describedby': descriptionId,
+              onChange: event => onChange(event.target.checked),
+            })))
+    }
+
+    function SessionFinderPluginSettings({
+      subject, soundStore, customSoundStore, player, searchEntryStore, t,
+    }) {
+      if (subject?.kind !== 'bundle' || subject.pkg?.name !== '@local/session-finder') return null
+      return h('div', { className: 'sf-plugin-settings' },
+        h(SoundSettingsRow, {
+          soundStore, customSoundStore, player, t, allowImport: true,
+        }),
+        h(SearchEntrySettingsRow, { searchEntryStore, t }))
     }
 
     function FinderOverlay({ ctx, store, shortcuts, warm, t, useDocumentPortal }) {
@@ -1618,8 +2510,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [scope, setScope] = useState('global')
       const [roleFilter, setRoleFilter] = useState('all')
-      const [limit, setLimit] = useState(PAGE_LIMIT)
       const [loadingMore, setLoadingMore] = useState(false)
+      const [moreError, setMoreError] = useState(null)
       const [searchRevision, setSearchRevision] = useState(0)
       const [status, setStatus] = useState('idle')
       const [results, setResults] = useState(null)
@@ -1631,6 +2523,9 @@ window.__ModuleLoader__.load({
       const [highlight, setHighlight] = useState(null)
       const [rects, setRects] = useState([])
       const [previewRects, setPreviewRects] = useState([])
+      const [previewState, setPreviewState] = useState({ itemId: null, status: 'idle', data: null })
+      const [listViewport, setListViewport] = useState({ scrollTop: 0, height: VIRTUAL_VIEWPORT_FALLBACK })
+      const [rowMetricsVersion, setRowMetricsVersion] = useState(0)
       const [toast, setToast] = useState(null)
       const [displayed, setDisplayed] = useState(false)
       const [timePreset, setTimePreset] = useState('all')
@@ -1664,8 +2559,10 @@ window.__ModuleLoader__.load({
       const closeNavigationRef = useRef(null)
       const dateTriggerRef = useRef(null)
       const datePopoverRef = useRef(null)
-      const sentinelRef = useRef(null)
       const loadMoreRef = useRef(null)
+      const rowHeightsRef = useRef(new Map())
+      const previewCacheRef = useRef(new Map())
+      const previewAbortRef = useRef(null)
       const DocumentPortal = typeof useDocumentPortal === 'function' ? useDocumentPortal() : null
       const localeId = currentLocaleId(ctx)
       const markdownLabels = useMemo(() => ({
@@ -1690,7 +2587,6 @@ window.__ModuleLoader__.load({
       )
       const timeFrom = timeBounds.invalid ? null : timeBounds.from
       const timeTo = timeBounds.invalid ? null : timeBounds.to
-      const navigationOpen = navigation !== null
       const navigationVisible = navigationIsVisible(navigation, currentId)
       const visibleHighlight = highlight !== null && highlight.sessionId === currentId ? highlight : null
       const highlightTerms = useMemo(() => {
@@ -1704,6 +2600,14 @@ window.__ModuleLoader__.load({
         return query.trim() === '' ? [] : [query.trim()]
       }, [results, query])
       const allItems = results?.items ?? []
+      const rowLayout = useMemo(
+        () => buildVirtualLayout(allItems, rowHeightsRef.current),
+        [allItems, rowMetricsVersion],
+      )
+      const virtualWindow = useMemo(
+        () => virtualRange(rowLayout.offsets, listViewport.scrollTop, listViewport.height),
+        [rowLayout, listViewport.scrollTop, listViewport.height],
+      )
 
       useEffect(() => {
         const values = readRecent()
@@ -1755,8 +2659,15 @@ window.__ModuleLoader__.load({
         setDraftTo(null)
         setHighlight(null)
         setRects([])
-        setLimit(PAGE_LIMIT)
         setLoadingMore(false)
+        setMoreError(null)
+        rowHeightsRef.current.clear()
+        setRowMetricsVersion(version => version + 1)
+        previewCacheRef.current.clear()
+        previewAbortRef.current?.abort()
+        previewAbortRef.current = null
+        setPreviewState({ itemId: null, status: 'idle', data: null })
+        setListViewport({ scrollTop: 0, height: VIRTUAL_VIEWPORT_FALLBACK })
         setActiveIndex(0)
         setLocateError(null)
         locateAbortRef.current?.abort()
@@ -1804,7 +2715,14 @@ window.__ModuleLoader__.load({
       }, [dialogVisible])
 
       useEffect(() => {
-        if (snapshot.open && listRef.current) listRef.current.scrollTop = 0
+        if (!snapshot.open) return
+        const list = listRef.current
+        if (list === null) return
+        list.scrollTop = 0
+        setListViewport({
+          scrollTop: 0,
+          height: list.clientHeight || VIRTUAL_VIEWPORT_FALLBACK,
+        })
       }, [query, scope, roleFilter, snapshot.open, snapshot.nonce])
 
       useEffect(() => {
@@ -1858,7 +2776,7 @@ window.__ModuleLoader__.load({
         setLocateError(null)
         setLoadingMore(false)
         const timer = window.setTimeout(() => {
-          void runSearch(cleaned, limit, false)
+          void runSearch(cleaned)
         }, 220)
         return () => { window.clearTimeout(timer) }
       }, [
@@ -1879,18 +2797,68 @@ window.__ModuleLoader__.load({
       }, [snapshot.open])
 
       useEffect(() => {
-        if (!snapshot.open || status !== 'success' || !results) return
+        if (!snapshot.open || status !== 'success' || results === null || allItems.length === 0) return
         const list = listRef.current
-        const option = document.getElementById(`sf-option-${activeIndex}`)
-        if (!list || !option) return
-        const itemRect = option.getBoundingClientRect()
-        const listRect = list.getBoundingClientRect()
-        if (itemRect.top < listRect.top) {
-          list.scrollTop -= listRect.top - itemRect.top + 8
-        } else if (itemRect.bottom > listRect.bottom) {
-          list.scrollTop += itemRect.bottom - listRect.bottom + 8
+        if (list === null) return
+        const index = Math.max(0, Math.min(activeIndex, allItems.length - 1))
+        const top = rowLayout.offsets[index]
+        const next = rowLayout.offsets[index + 1]
+        if (!Number.isFinite(top) || !Number.isFinite(next)) return
+        const bottom = next - VIRTUAL_GAP
+        const viewTop = list.scrollTop
+        const viewHeight = list.clientHeight || listViewport.height
+        const viewBottom = viewTop + viewHeight
+        let nextTop = null
+        if (top < viewTop) nextTop = Math.max(0, top - 8)
+        else if (bottom > viewBottom) nextTop = Math.max(0, bottom - viewHeight + 8)
+        if (nextTop === null || Math.abs(nextTop - viewTop) <= 0.5) return
+        list.scrollTop = nextTop
+        setListViewport(previous => (
+          previous.scrollTop === nextTop && previous.height === viewHeight
+            ? previous
+            : { scrollTop: nextTop, height: viewHeight }
+        ))
+      }, [activeIndex, status, snapshot.open, rowLayout, allItems.length, results, listViewport.height])
+
+      useEffect(() => {
+        if (!snapshot.open || status !== 'success') return undefined
+        const list = listRef.current
+        if (list === null) return undefined
+        const sync = () => {
+          const scrollTop = list.scrollTop
+          const height = list.clientHeight || VIRTUAL_VIEWPORT_FALLBACK
+          setListViewport(previous => (
+            previous.scrollTop === scrollTop && previous.height === height
+              ? previous
+              : { scrollTop, height }
+          ))
         }
-      }, [activeIndex, status, snapshot.open])
+        sync()
+        if (typeof ResizeObserver === 'function') {
+          const observer = new ResizeObserver(sync)
+          observer.observe(list)
+          return () => observer.disconnect()
+        }
+        window.addEventListener('resize', sync)
+        return () => window.removeEventListener('resize', sync)
+      }, [snapshot.open, status, results !== null])
+
+      useLayoutEffect(() => {
+        if (!snapshot.open || status !== 'success') return
+        const list = listRef.current
+        if (list === null) return
+        let changed = false
+        for (const row of list.querySelectorAll('[data-sf-row]')) {
+          const id = row.getAttribute('data-sf-row')
+          const height = row.getBoundingClientRect().height
+          if (!id || !(height > 0)) continue
+          const previous = rowHeightsRef.current.get(id)
+          if (previous !== undefined && Math.abs(previous - height) <= 0.5) continue
+          rowHeightsRef.current.set(id, height)
+          changed = true
+        }
+        if (changed) setRowMetricsVersion(version => version + 1)
+      })
 
       useEffect(() => {
         if (!highlight) {
@@ -1946,11 +2914,9 @@ window.__ModuleLoader__.load({
         update()
         window.addEventListener('scroll', schedule, true)
         window.addEventListener('resize', schedule, true)
-        const timer = navigationOpen
-          ? null
-          : window.setTimeout(() => {
-            if (!cancelled) setHighlight(null)
-          }, 4600)
+        const timer = window.setTimeout(() => {
+          if (!cancelled) setHighlight(null)
+        }, 4600)
         return () => {
           cancelled = true
           if (timer !== null) window.clearTimeout(timer)
@@ -1959,7 +2925,7 @@ window.__ModuleLoader__.load({
           window.removeEventListener('scroll', schedule, true)
           window.removeEventListener('resize', schedule, true)
         }
-      }, [highlight, navigationOpen, currentId])
+      }, [highlight, currentId])
 
       useEffect(() => {
         if (!toast) return undefined
@@ -1967,7 +2933,8 @@ window.__ModuleLoader__.load({
         return () => { window.clearTimeout(timer) }
       }, [toast])
 
-      async function runSearch(cleaned, nextLimit = limit, keepResults = false) {
+      async function runSearch(cleaned, options = {}) {
+        const { offset = 0, append = false } = options
         if (scope === 'session' && !currentId) {
           setStatus('idle')
           setResults(null)
@@ -1977,20 +2944,32 @@ window.__ModuleLoader__.load({
         searchAbortRef.current?.abort()
         const controller = new AbortController()
         searchAbortRef.current = controller
-        if (keepResults) {
-          setError(null)
+        if (append) {
+          setMoreError(null)
         } else {
           setStatus('loading')
           setError(null)
           setResults(null)
           setLocateError(null)
+          setMoreError(null)
+          rowHeightsRef.current.clear()
+          setRowMetricsVersion(version => version + 1)
+          previewCacheRef.current.clear()
+          previewAbortRef.current?.abort()
+          previewAbortRef.current = null
+          setPreviewState({ itemId: null, status: 'idle', data: null })
+          setListViewport(previous => (
+            previous.scrollTop === 0 ? previous : { ...previous, scrollTop: 0 }
+          ))
+          if (listRef.current !== null) listRef.current.scrollTop = 0
         }
         try {
           const response = await ctx.connection.rpc.call(CHANNEL, 'search', {
             query: cleaned,
             scope,
             sessionId: scope === 'session' ? currentId : null,
-            limit: nextLimit,
+            limit: PAGE_LIMIT,
+            offset,
             role: roleFilter,
             timeFrom,
             timeTo,
@@ -2000,54 +2979,62 @@ window.__ModuleLoader__.load({
           }, controller.signal)
           if (controller.signal.aborted) return
           if (!response.ok) {
+            if (append) {
+              setMoreError(response.error)
+              return
+            }
             setStatus('error')
             setError(response.error)
             setResults(null)
             return
           }
-          setResults(response.value)
-          if (Array.isArray(response.value?.workspaces)) setWorkspaces(response.value.workspaces)
-          setStatus('success')
-          setLimit(nextLimit)
-          setActiveIndex(index => Math.min(index, Math.max(0, response.value.items.length - 1)))
-          if (!keepResults) {
+          const page = response.value
+          if (Array.isArray(page?.workspaces)) setWorkspaces(page.workspaces)
+          if (append) {
+            setResults(previous => mergeResultPages(previous, page))
+          } else {
+            setResults(page)
+            setActiveIndex(index => Math.min(index, Math.max(0, page.items.length - 1)))
             const nextRecent = [cleaned, ...recentRef.current.filter(value => value !== cleaned)].slice(0, 8)
             recentRef.current = nextRecent
             setRecent(nextRecent)
             writeRecent(nextRecent)
           }
+          setStatus('success')
         } catch (caught) {
           if (controller.signal.aborted || caught?.name === 'AbortError') return
+          const failure = { code: 'network', message: caught instanceof Error ? caught.message : String(caught) }
+          if (append) {
+            setMoreError(failure)
+            return
+          }
           setStatus('error')
-          setError({ code: 'network', message: caught instanceof Error ? caught.message : String(caught) })
+          setError(failure)
           setResults(null)
         }
       }
 
       function loadMore() {
         if (loadingMore || status !== 'success' || results === null
-          || !results.hasMore || limit >= MAX_LIMIT) return
+          || !results.hasMore) return
         const cleaned = query.replace(/\s+/gu, ' ').trim()
         if (cleaned === '') return
-        const nextLimit = Math.min(MAX_LIMIT, limit + PAGE_LIMIT)
         setLoadingMore(true)
-        void runSearch(cleaned, nextLimit, true).finally(() => setLoadingMore(false))
+        setMoreError(null)
+        const offset = Number.isSafeInteger(results.nextOffset) ? results.nextOffset : results.items.length
+        void runSearch(cleaned, { offset, append: true }).finally(() => setLoadingMore(false))
       }
 
       loadMoreRef.current = loadMore
 
       useEffect(() => {
         if (!snapshot.open || status !== 'success' || results === null
-          || !results.hasMore || loadingMore || limit >= MAX_LIMIT) return undefined
-        const root = listRef.current
-        const target = sentinelRef.current
-        if (root === null || target === null || typeof IntersectionObserver !== 'function') return undefined
-        const observer = new IntersectionObserver((entries) => {
-          if (entries.some(entry => entry.isIntersecting)) loadMoreRef.current?.()
-        }, { root, rootMargin: '0px 0px 120px 0px', threshold: 0 })
-        observer.observe(target)
-        return () => observer.disconnect()
-      }, [snapshot.open, status, results, loadingMore, limit])
+          || !results.hasMore || loadingMore || moreError) return
+        const list = listRef.current
+        if (list === null) return
+        const remaining = list.scrollHeight - list.scrollTop - list.clientHeight
+        if (remaining <= PREFETCH_LEAD * VIRTUAL_ROW_MESSAGE + 120) loadMoreRef.current?.()
+      }, [snapshot.open, status, results, loadingMore, moreError, rowLayout, listViewport])
 
       async function handleLocate(item) {
         if (!item || locating) return
@@ -2075,7 +3062,7 @@ window.__ModuleLoader__.load({
         }
         const nav = buildNavigationEntries(results?.items ?? [])
         const entry = nav.entries.find(candidate => candidate.item.id === item.id)
-        if (nav.total <= 1) {
+        if (nav.total <= 1 || entry === undefined) {
           setNavigation(null)
         } else {
           setNavigation({
@@ -2184,12 +3171,85 @@ window.__ModuleLoader__.load({
       }, [allItems.length])
 
       const selectedItem = allItems[activeIndex] ?? null
+      const highlightKey = highlightTerms.join('\u0000')
+      const selectedPreview = selectedItem !== null
+        && previewState.itemId === selectedItem.id
+        && previewState.status === 'ready'
+        ? previewState.data
+        : null
+      const selectedPreviewRender = selectedPreview?.render ?? selectedItem?.render
+      const selectedPreviewMarkdown = selectedPreview?.render === 'markdown'
+        ? selectedPreview.markdown
+        : null
+
+      useEffect(() => {
+        previewAbortRef.current?.abort()
+        previewAbortRef.current = null
+        if (!snapshot.open || status !== 'success' || selectedItem === null || selectedItem.kind === 'session') {
+          setPreviewState(previous => (
+            previous.itemId === null && previous.status === 'idle' && previous.data === null
+              ? previous
+              : { itemId: null, status: 'idle', data: null }
+          ))
+          return undefined
+        }
+        const key = `${selectedItem.id}\u0000${highlightKey}`
+        const cached = previewCacheRef.current.get(key)
+        if (cached !== undefined) {
+          setPreviewState(previous => (
+            previous.itemId === selectedItem.id && previous.status === 'ready' && previous.data === cached
+              ? previous
+              : { itemId: selectedItem.id, status: 'ready', data: cached }
+          ))
+          return undefined
+        }
+        const cleaned = query.replace(/\s+/gu, ' ').trim()
+        if (cleaned === '') {
+          setPreviewState({ itemId: null, status: 'idle', data: null })
+          return undefined
+        }
+        setPreviewState({ itemId: selectedItem.id, status: 'loading', data: null })
+        const controller = new AbortController()
+        previewAbortRef.current = controller
+        void ctx.connection.rpc.call(CHANNEL, 'preview', {
+          sessionId: selectedItem.sessionId,
+          seq: selectedItem.seq,
+          docKind: selectedItem.docKind ?? 'message',
+          query: cleaned,
+        }, controller.signal).then(
+          (response) => {
+            if (controller.signal.aborted) return
+            if (!response.ok) {
+              setPreviewState({ itemId: selectedItem.id, status: 'error', data: null })
+              return
+            }
+            previewCacheRef.current.set(key, response.value)
+            if (previewCacheRef.current.size > 80) {
+              const oldest = previewCacheRef.current.keys().next().value
+              previewCacheRef.current.delete(oldest)
+            }
+            setPreviewState({ itemId: selectedItem.id, status: 'ready', data: response.value })
+          },
+          () => {
+            if (!controller.signal.aborted) {
+              setPreviewState({ itemId: selectedItem.id, status: 'error', data: null })
+            }
+          },
+        )
+        return () => {
+          controller.abort()
+          if (previewAbortRef.current === controller) previewAbortRef.current = null
+        }
+      }, [
+        snapshot.open, status, selectedItem?.id, selectedItem?.sessionId, selectedItem?.seq,
+        selectedItem?.docKind, highlightKey, query, ctx,
+      ])
 
       useLayoutEffect(() => {
         const wrapper = previewRef.current
         if (!wrapper || !selectedItem || selectedItem.kind === 'session'
-          || selectedItem.render !== 'markdown'
-          || !primitives?.MarkdownText || !selectedItem.markdown || highlightTerms.length === 0) {
+          || selectedPreviewRender !== 'markdown'
+          || !primitives?.MarkdownText || !selectedPreviewMarkdown || highlightTerms.length === 0) {
           setPreviewRects([])
           return undefined
         }
@@ -2256,14 +3316,13 @@ window.__ModuleLoader__.load({
           observer?.disconnect()
           window.removeEventListener('resize', schedule)
         }
-      }, [selectedItem?.id, selectedItem?.kind, selectedItem?.render, highlightTerms, localeId, primitives])
+      }, [selectedItem?.id, selectedItem?.kind, selectedPreviewRender, selectedPreviewMarkdown, highlightTerms, localeId, primitives])
 
       const sessionKeys = shortcutLabels.session
       const currentKeys = scopeIsSession ? sessionKeys : ''
       const closing = displayed && !snapshot.open
 
       function resetPaging() {
-        setLimit(PAGE_LIMIT)
         setActiveIndex(0)
         setLocateError(null)
         setSearchRevision(value => value + 1)
@@ -2462,10 +3521,12 @@ window.__ModuleLoader__.load({
         return h('div', {
           key: item.id,
           id: `sf-option-${index}`,
+          'data-sf-row': item.id,
           tabIndex: -1,
           role: 'option',
           'aria-selected': index === activeIndex,
-          className: `sf-result${index === activeIndex ? ' is-active' : ''}`,
+          className: `sf-result sf-virtual-row${index === activeIndex ? ' is-active' : ''}`,
+          style: { top: `${rowLayout.offsets[index] ?? 0}px` },
           onMouseEnter: () => {
             setActiveIndex(index)
             setLocateError(null)
@@ -2560,39 +3621,47 @@ window.__ModuleLoader__.load({
                 onClick: () => switchRole('all'),
               }, t('noResultsSwitchRole'))))
         }
-        const sentinelIndex = results?.hasMore && limit < MAX_LIMIT
-          ? Math.max(0, allItems.length - PREFETCH_LEAD)
-          : -1
-        const rows = []
-        allItems.forEach((item, index) => {
-          if (index === sentinelIndex) {
-            rows.push(h('div', {
-              key: 'sf-load-sentinel',
-              ref: sentinelRef,
-              className: 'sf-load-sentinel',
-              'aria-hidden': 'true',
-            }))
-          }
-          rows.push(renderResultRow(item, index))
-        })
+        const indexes = []
+        for (let index = virtualWindow.start; index < virtualWindow.end; index += 1) indexes.push(index)
+        if (activeIndex >= 0 && activeIndex < allItems.length
+          && (activeIndex < virtualWindow.start || activeIndex >= virtualWindow.end)) {
+          indexes.push(activeIndex)
+          indexes.sort((left, right) => left - right)
+        }
+        const rows = indexes.map(index => renderResultRow(allItems[index], index))
+        const children = [
+          h('div', {
+            key: 'sf-virtual-spacer',
+            className: 'sf-virtual-spacer',
+            style: { height: `${rowLayout.total}px` },
+          }, rows),
+        ]
         if (loadingMore) {
-          rows.push(h('div', { key: 'sf-loading-more', className: 'sf-loading-more', role: 'status' },
+          children.push(h('div', { key: 'sf-loading-more', className: 'sf-loading-more', role: 'status' },
             h('span', { className: 'sf-spinner' }),
             t('loadingMore')))
         }
-        if (results?.hasMore && limit < MAX_LIMIT && !loadingMore) {
-          rows.push(h('button', {
+        if (moreError && !loadingMore) {
+          children.push(h('p', {
+            key: 'sf-load-more-error', className: 'sf-load-more-error', role: 'alert',
+          }, t('loadMoreError')))
+        }
+        if (results?.hasMore && !loadingMore) {
+          children.push(h('button', {
             key: 'sf-load-more',
             type: 'button',
             className: 'sf-load-more',
             onClick: loadMore,
           }, t('loadMore', { count: results.total - allItems.length })))
         }
-        if (results?.hasMore && limit >= MAX_LIMIT) {
-          rows.push(h('p', { key: 'sf-refine', className: 'sf-refine' },
-            t('refine', { shown: allItems.length, total: results.total })))
+        if (results !== null && !results.hasMore && !loadingMore) {
+          children.push(h('p', {
+            key: 'sf-list-end',
+            className: 'sf-list-end',
+            role: 'status',
+          }, t('listEnd')))
         }
-        return rows
+        return children
       }
 
       function renderPreview() {
@@ -2650,10 +3719,16 @@ window.__ModuleLoader__.load({
           locateError && h('div', {
             key: 'sf-locate-error', className: 'sf-error-banner', role: 'alert',
           }, t('locateError', { reason: t(locateErrorKey(locateError)) })),
-          h('div', { key: 'sf-preview-text', className: 'sf-preview-markdown', ref: previewRef },
-            item.render === 'markdown' && primitives?.MarkdownText && item.markdown
-              ? h(primitives.MarkdownText, { text: item.markdown, labels: markdownLabels })
-              : h('div', { className: 'sf-preview-text' }, highlightText(item.preview, highlightTerms)),
+          h('div', {
+            key: 'sf-preview-text',
+            className: 'sf-preview-markdown',
+            ref: previewRef,
+            'aria-busy': previewState.itemId === item.id && previewState.status === 'loading' ? 'true' : undefined,
+          },
+            selectedPreviewMarkdown && primitives?.MarkdownText
+              ? h(primitives.MarkdownText, { text: selectedPreviewMarkdown, labels: markdownLabels })
+              : h('div', { className: 'sf-preview-text' },
+                highlightText(selectedPreview?.preview ?? item.snippet ?? '', highlightTerms)),
             previewRects.map((rect, index) => h('div', {
               key: `sf-preview-mark-${item.id}-${index}`,
               className: 'sf-preview-mark',
@@ -2944,7 +4019,6 @@ window.__ModuleLoader__.load({
                   title: t('querySyntaxHint'),
                   onChange: (event) => {
                     setQuery(event.target.value)
-                    setLimit(PAGE_LIMIT)
                     setActiveIndex(0)
                     setLocateError(null)
                   },
@@ -3014,7 +4088,23 @@ window.__ModuleLoader__.load({
               h('span', null, statusText()),
               results.skippedSessions > 0 && h('span', { className: 'sf-status-warning' },
                 t('skippedSessions', { count: results.skippedSessions }))),
-              h('div', { ref: listRef, className: 'sf-list', id: 'sf-results', role: 'listbox', 'aria-label': t('resultListLabel') },
+              h('div', {
+                ref: listRef,
+                className: 'sf-list',
+                id: 'sf-results',
+                role: 'listbox',
+                'aria-label': t('resultListLabel'),
+                onScroll: (event) => {
+                  const element = event.currentTarget
+                  const scrollTop = element.scrollTop
+                  const height = element.clientHeight || VIRTUAL_VIEWPORT_FALLBACK
+                  setListViewport(previous => (
+                    previous.scrollTop === scrollTop && previous.height === height
+                      ? previous
+                      : { scrollTop, height }
+                  ))
+                },
+              },
                 renderList())),
             h('aside', { className: 'sf-preview', 'aria-label': t('previewLabel') }, renderPreview())),
           h('div', { className: 'sf-footer' },
@@ -3027,14 +4117,14 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         portalDialog,
         visibleHighlight && rects.map((rect, index) => h('div', {
-          key: `sf-highlight-${highlight.seq}-${index}`,
-          className: `sf-highlight${rect.fallback ? ' is-fallback' : ''}${navigationVisible ? ' is-navigation' : ''}`,
+          key: `sf-highlight-${highlight.seq}-${highlight.occurrenceIndex}-${index}`,
+          className: `sf-highlight${rect.fallback ? ' is-fallback' : ''}`,
           style: { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` },
           'aria-hidden': 'true',
         })),
         visibleHighlight && spotBounds && h('div', {
-          key: `sf-spotlight-${highlight.seq}`,
-          className: `sf-spotlight${navigationVisible ? ' is-navigation' : ''}`,
+          key: `sf-spotlight-${highlight.seq}-${highlight.occurrenceIndex}`,
+          className: 'sf-spotlight',
           style: {
             left: `${spotBounds.left}px`,
             top: `${spotBounds.top}px`,
@@ -3098,7 +4188,9 @@ window.__ModuleLoader__.load({
         const store = createFinderStore()
         const shortcutStore = createShortcutStore()
         const soundStore = createSoundStore()
-        const soundPlayer = createSoundPlayer()
+        const customSoundStore = createCustomSoundStore()
+        const soundPlayer = createSoundPlayer(customSoundStore)
+        const searchEntryStore = createSearchEntryStore()
         const t = ctx.locale.bind(NS)
         let warmPromise = null
         const warm = () => {
@@ -3118,6 +4210,38 @@ window.__ModuleLoader__.load({
         }, 'session-finder: warm index')
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'session-finder: locale')
         ctx.effect(() => {
+          const root = document.documentElement
+          const apply = () => {
+            root.classList.toggle('sf-replace-search-entry', searchEntryStore.getSnapshot() === 'replace')
+          }
+          const onClick = (event) => {
+            if (searchEntryStore.getSnapshot() !== 'replace') return
+            if (findReplacedSearchButton(event.target) === null) return
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            store.open({ scope: 'global' })
+          }
+          apply()
+          const unsubscribe = searchEntryStore.subscribe(apply)
+          document.addEventListener('click', onClick, true)
+          return () => {
+            unsubscribe()
+            document.removeEventListener('click', onClick, true)
+            root.classList.remove('sf-replace-search-entry')
+          }
+        }, 'session-finder: replace search entry')
+        void customSoundStore.load().then(() => {
+          const current = soundStore.getSnapshot()
+          const sounds = customSoundStore.getSnapshot().sounds ?? []
+          if (current === CUSTOM_SOUND) {
+            if (sounds.length > 0) soundStore.set(customSoundValue(sounds[0].id))
+            else soundStore.set(DEFAULT_SOUND)
+            return
+          }
+          const selectedId = customSoundId(current)
+          if (selectedId !== null && !sounds.some(sound => sound.id === selectedId)) soundStore.set(DEFAULT_SOUND)
+        })
+        ctx.effect(() => {
           const unlock = () => { soundPlayer.unlock() }
           window.addEventListener('pointerdown', unlock, { capture: true, once: true, passive: true })
           window.addEventListener('keydown', unlock, { capture: true, once: true })
@@ -3134,7 +4258,7 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action', id: 'session-finder', order: -10, locale: NS,
-        }, props => h(SidebarSearchTrigger, { ...props, store })))
+        }, props => h(SidebarSearchTrigger, { ...props, store, searchEntryStore })))
 
         ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
           name: 'conversation.session.header.utilities', id: 'session-finder', order: -20, locale: NS,
@@ -3142,7 +4266,15 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('settings.general.group.notifications.item', () => ctx.slots.register({
           name: 'settings.general.group.notifications.item', id: 'session-finder-sound', order: 0, locale: NS,
-        }, props => h(SoundSettingsRow, { ...props, soundStore, player: soundPlayer })))
+        }, props => h(SoundSettingsRow, {
+          ...props, soundStore, customSoundStore, player: soundPlayer,
+        })))
+
+        ctx.slots.inject('plugins.bundle.settings', () => ctx.slots.register({
+          name: 'plugins.bundle.settings', id: 'session-finder-settings', order: 0, locale: NS,
+        }, props => h(SessionFinderPluginSettings, {
+          ...props, soundStore, customSoundStore, player: soundPlayer, searchEntryStore,
+        })))
 
         ctx.inject(['shortcuts'], scope => {
           const refreshLabels = () => {
@@ -3177,6 +4309,9 @@ window.__ModuleLoader__.load({
         sameWorkspace,
         buildNavigationEntries,
         navigationIsVisible,
+        buildVirtualLayout,
+        virtualRange,
+        mergeResultPages,
         archivedSessionIds,
         workspaceListSnapshot,
         isArchivedSession,
@@ -3188,6 +4323,17 @@ window.__ModuleLoader__.load({
         hasOptionalContent,
         toggleContentSelection,
         locateErrorKey,
+        readSearchEntrySetting,
+        writeSearchEntrySetting,
+        createSearchEntryStore,
+        customSoundFileIssue,
+        soundImportErrorKey,
+        normalizeCustomSoundName,
+        customSoundValue,
+        customSoundId,
+        createCustomSoundStore,
+        inspectCustomSoundFile,
+        createSoundPlayer,
       },
     }
     return plugin

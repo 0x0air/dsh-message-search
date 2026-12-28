@@ -82,6 +82,40 @@ test('navigation only appears for multiple occurrences in the current session', 
   assert.equal(helpers.navigationIsVisible(null, 's1'), false)
 })
 
+test('virtual list layout and page merging support large result sets', () => {
+  const items = Array.from({ length: 5 }, (_, index) => ({
+    id: `item-${index}`,
+    kind: index === 0 ? 'session' : 'message',
+  }))
+  const heights = new Map([['item-2', 120]])
+  const layout = helpers.buildVirtualLayout(items, heights)
+  assert.deepEqual(layout.offsets, [0, 86, 192, 314, 420, 526])
+  assert.equal(layout.total, 524)
+  assert.deepEqual(helpers.virtualRange(layout.offsets, 0, 200, 0), { start: 0, end: 3 })
+  assert.deepEqual(helpers.virtualRange(layout.offsets, 314, 200, 0), { start: 3, end: 5 })
+
+  const previous = { items: [{ id: 'a' }, { id: 'b' }], tookMs: 70, nextOffset: 2, hasMore: true }
+  const page = { items: [{ id: 'b' }, { id: 'c' }], tookMs: 12, nextOffset: 4, hasMore: false }
+  const merged = helpers.mergeResultPages(previous, page)
+  assert.deepEqual(merged.items.map(item => item.id), ['a', 'b', 'c'])
+  assert.equal(merged.nextOffset, 4)
+  assert.equal(merged.tookMs, 70)
+  assert.equal(merged.hasMore, false)
+  assert.equal(helpers.mergeResultPages(null, page), page)
+})
+
+test('results use offset pagination, on-demand previews, and virtualized rows', () => {
+  assert.equal(source.includes('MAX_LIMIT'), false)
+  assert.match(source, /ctx\.connection\.rpc\.call\(CHANNEL, 'preview'/)
+  assert.match(source, /results\.nextOffset/)
+  assert.match(source, /append: true/)
+  assert.match(source, /mergeResultPages/)
+  assert.match(source, /sf-virtual-spacer/)
+  assert.match(source, /sf-list-end/)
+  assert.match(source, /t\('listEnd'\)/)
+  assert.equal(source.includes('sf-refine'), false)
+})
+
 test('search dialog allows its session shortcut while the dialog is open', () => {
   assert.match(source, /'data-shortcut-modal': 'session-finder'/)
   assert.match(source, /modals: \['session-finder'\]/)
@@ -167,6 +201,232 @@ test('completion sound status supports both legacy and colon service keys', () =
   assert.ok(source.includes('if (installed) return'))
 })
 
+test('search entry replacement setting defaults off and persists', () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const values = new Map()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
+    getItem(key) { return values.has(key) ? values.get(key) : null },
+    setItem(key, value) { values.set(key, String(value)) },
+  } })
+  try {
+    assert.equal(helpers.readSearchEntrySetting(), 'default')
+    const store = helpers.createSearchEntryStore()
+    let changes = 0
+    const unsubscribe = store.subscribe(() => { changes += 1 })
+    assert.equal(store.getSnapshot(), 'default')
+    store.set('replace')
+    assert.equal(store.getSnapshot(), 'replace')
+    assert.equal(values.get('dsh.session-finder.search-entry.v1'), 'replace')
+    store.set('invalid')
+    assert.equal(store.getSnapshot(), 'default')
+    assert.equal(changes, 2)
+    unsubscribe()
+    assert.equal(helpers.readSearchEntrySetting(), 'default')
+    assert.match(source, /name: 'plugins\.bundle\.settings'/)
+    assert.match(source, /function findReplacedSearchButton/)
+    assert.ok(source.includes("document.addEventListener('click', onClick, true)"))
+    assert.ok(source.includes('button[aria-expanded]::before'))
+    assert.ok(source.includes('primitives.Switch'))
+    assert.ok(source.includes('disabled: busy'))
+    assert.equal(source.includes('.sf-switch'), false)
+    assert.equal(source.includes("name: 'sidebar.workspaces.header.action'"), false)
+  } finally {
+    if (previousStorage === undefined) delete globalThis.localStorage
+    else Object.defineProperty(globalThis, 'localStorage', previousStorage)
+  }
+})
+
+test('custom prompt sound accepts supported audio within size and duration limits', () => {
+  assert.equal(helpers.customSoundFileIssue({ name: 'done.mp3', type: 'audio/mpeg', size: 1024 }), null)
+  assert.equal(helpers.customSoundFileIssue({ name: 'done.wav', type: '', size: 1024 }), null)
+  assert.equal(helpers.customSoundFileIssue({ name: 'notes.txt', type: 'text/plain', size: 1024 }), 'unsupported')
+  assert.equal(helpers.customSoundFileIssue({ name: 'empty.mp3', type: 'audio/mpeg', size: 0 }), 'unsupported')
+  assert.equal(helpers.customSoundFileIssue({ name: 'huge.mp3', type: 'audio/mpeg', size: 6 * 1024 * 1024 }), 'too-large')
+  assert.equal(helpers.soundImportErrorKey({ code: 'too-large' }), 'soundImportTooLarge')
+  assert.equal(helpers.soundImportErrorKey({ code: 'too-long' }), 'soundImportTooLong')
+  assert.equal(helpers.soundImportErrorKey({ code: 'name' }), 'soundNameRequired')
+  assert.equal(helpers.soundImportErrorKey({ code: 'storage' }), 'soundImportStorageFailed')
+  assert.equal(helpers.soundImportErrorKey({ code: 'unknown' }), 'soundImportFailed')
+  assert.equal(helpers.customSoundValue('abc'), 'custom:abc')
+  assert.equal(helpers.customSoundId('custom:abc'), 'abc')
+  assert.equal(helpers.customSoundId('custom'), null)
+  assert.equal(helpers.normalizeCustomSoundName('  My   chime  '), 'My chime')
+})
+
+test('custom sound store adds, renames, removes, and persists multiple sounds', async () => {
+  const databases = new Map()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  const fakeIndexedDb = {
+    open(name) {
+      const request = {}
+      const existing = databases.get(name)
+      const db = existing ?? { stores: new Map() }
+      db.objectStoreNames = { contains: key => db.stores.has(key) }
+      db.createObjectStore = key => { db.stores.set(key, new Map()); return {} }
+      db.transaction = storeName => {
+        const transaction = {}
+        const store = db.stores.get(storeName)
+        transaction.objectStore = () => ({
+          get(key) {
+            const result = {}
+            queueMicrotask(() => { result.result = store.get(key); result.onsuccess?.() })
+            return result
+          },
+          put(value, key) { queueMicrotask(() => { store.set(key, value); transaction.oncomplete?.() }) },
+          delete(key) { queueMicrotask(() => { store.delete(key); transaction.oncomplete?.() }) },
+        })
+        return transaction
+      }
+      db.close = () => {}
+      queueMicrotask(() => {
+        if (!existing) databases.set(name, db)
+        request.result = db
+        if (!existing) request.onupgradeneeded?.()
+        request.onsuccess?.()
+      })
+      return request
+    },
+  }
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, writable: true, value: fakeIndexedDb })
+  try {
+    const first = helpers.createCustomSoundStore()
+    await first.load()
+    assert.deepEqual(first.getSnapshot(), { status: 'ready', sounds: [] })
+    const one = await first.add({
+      blob: new Blob(['audio'], { type: 'audio/wav' }),
+      name: 'tone.wav',
+      size: 5,
+      duration: 0.5,
+      type: 'audio/wav',
+    })
+    assert.ok(one.id)
+    assert.equal(first.getSnapshot().sounds.length, 1)
+    assert.equal(first.getSnapshot().sounds[0].name, 'tone.wav')
+    await first.rename(one.id, '  Wake   up  ')
+    assert.equal(first.getSnapshot().sounds[0].name, 'Wake up')
+    const second = helpers.createCustomSoundStore()
+    await second.load()
+    assert.equal(second.getSnapshot().sounds.length, 1)
+    assert.equal(second.getSnapshot().sounds[0].name, 'Wake up')
+    assert.equal(second.getSnapshot().sounds[0].duration, 0.5)
+    const two = await second.add({
+      blob: new Blob(['two'], { type: 'audio/wav' }),
+      name: 'two.wav',
+      size: 3,
+      duration: 0.8,
+      type: 'audio/wav',
+    })
+    assert.equal(second.getSnapshot().sounds.length, 2)
+    await second.remove(one.id)
+    assert.equal(second.getSnapshot().sounds.length, 1)
+    assert.equal(second.getSnapshot().sounds[0].id, two.id)
+    await second.clear()
+    assert.deepEqual(second.getSnapshot(), { status: 'ready', sounds: [] })
+    const third = helpers.createCustomSoundStore()
+    await third.load()
+    assert.deepEqual(third.getSnapshot(), { status: 'ready', sounds: [] })
+  } finally {
+    if (previous === undefined) delete globalThis.indexedDB
+    else Object.defineProperty(globalThis, 'indexedDB', previous)
+  }
+})
+
+test('custom sound decoding enforces the duration limit', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let duration = 0.5
+  class FakeAudioContext {
+    async decodeAudioData() { return { duration } }
+    async close() {}
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: { AudioContext: FakeAudioContext },
+  })
+  const file = {
+    name: 'tone.wav',
+    type: 'audio/wav',
+    size: 1024,
+    async arrayBuffer() { return new ArrayBuffer(8) },
+  }
+  try {
+    const valid = await helpers.inspectCustomSoundFile(file)
+    assert.equal(valid.name, 'tone.wav')
+    assert.equal(valid.duration, 0.5)
+    duration = 30
+    await assert.rejects(
+      helpers.inspectCustomSoundFile(file),
+      error => error?.code === 'too-long',
+    )
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else Object.defineProperty(globalThis, 'window', previousWindow)
+  }
+})
+
+test('custom sound player decodes and plays the stored sound', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let started = 0
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'running'
+      this.currentTime = 0
+    }
+    createGain() { return { gain: { value: 0 }, connect() {} } }
+    createBufferSource() {
+      return { buffer: null, connect() {}, start() { started += 1 } }
+    }
+    async decodeAudioData() { return { duration: 0.5 } }
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: { AudioContext: FakeAudioContext },
+  })
+  try {
+    const customSoundStore = {
+      getSnapshot: () => ({
+        status: 'ready',
+        sounds: [{
+          id: 'tone',
+          blob: new Blob(['audio'], { type: 'audio/wav' }),
+          name: 'tone.wav',
+          size: 5,
+          duration: 0.5,
+          type: 'audio/wav',
+        }],
+      }),
+      load: async () => {},
+    }
+    const player = helpers.createSoundPlayer(customSoundStore)
+    assert.equal(player.getSnapshot(), null)
+    player.play('custom:tone')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(started, 1)
+    assert.equal(player.getSnapshot(), 'custom:tone')
+    player.stop()
+    assert.equal(player.getSnapshot(), null)
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else Object.defineProperty(globalThis, 'window', previousWindow)
+  }
+})
+
+test('custom sound manager uses native input, button, and icon primitives', () => {
+  assert.match(source, /function CustomSoundManager/)
+  assert.match(source, /primitives\?\.Input/)
+  assert.match(source, /primitives\?\.IconTrashOutlineRegular/)
+  assert.match(source, /primitives\?\.IconChevronRightOutlineRegular/)
+  assert.match(source, /primitives\?\.IconEditOutlineRegular/)
+  assert.match(source, /primitives\?\.IconStopFillRegular/)
+  assert.match(source, /soundManageTitle/)
+  assert.match(source, /customSoundStore\.rename/)
+  assert.match(source, /customSoundStore\.remove/)
+  assert.match(source, /multiple: true/)
+  assert.match(source, /\.sf-custom-sound-name \{.*text-overflow:ellipsis; white-space:nowrap;/)
+  assert.match(source, /grid-template-areas:"name edit play delete" "meta meta meta meta"/)
+})
+
 test('reads the active locale snapshot and normalizes highlight ranges with NFKC', () => {
   const ctx = { locale: { getLocale: () => ({ active: 'en', locales: [], revision: 1 }), getSnapshot: () => ({ active: 'en' }) } }
   assert.equal(helpers.currentLocaleId(ctx), 'en')
@@ -178,9 +438,15 @@ test('reads the active locale snapshot and normalizes highlight ranges with NFKC
   const ascii = helpers.normalizedMatchRanges('Here is abc code sample', ['ＡＢＣ'])
   assert.equal(ascii.length, 1)
   assert.equal('Here is abc code sample'.slice(ascii[0].start, ascii[0].end), 'abc')
+  const sentence = "Hi! I'm here and ready to help. What would you like to work on?"
+  const phrase = helpers.normalizedMatchRanges(sentence, ['you', 'like', 'to', 'work', 'on'])
+  assert.equal(phrase.length, 1)
+  assert.equal(sentence.slice(phrase[0].start, phrase[0].end), 'you like to work on')
+  assert.equal(helpers.normalizedMatchRanges('alpha one beta two', ['alpha', 'beta']).length, 0)
+  assert.equal(helpers.normalizedMatchRanges('alpha beta and alpha beta', ['alpha', 'beta']).length, 2)
 })
 
-test('finds a tool-result node by the nested root sequence and keeps navigation highlight visible', () => {
+test('finds a tool-result node by the nested root sequence and clears the highlight after the pulse', () => {
   const child = { seq: 14, subCalls: [] }
   const root = { kind: 'tool-result', seq: 12, subCalls: [child] }
   const node = { key: 'tool-node', anchorSeq: 10, data: { root } }
@@ -188,6 +454,8 @@ test('finds a tool-result node by the nested root sequence and keeps navigation 
   assert.equal(helpers.findNodeForSeq(snapshot, 12), node)
   assert.equal(helpers.findNodeForSeq(snapshot, 14), node)
   assert.equal(helpers.findNodeForSeq(snapshot, 10), node)
-  assert.match(source, /sf-highlight\.is-navigation/)
-  assert.match(source, /navigationVisible \? ' is-navigation' : ''/)
+  assert.equal(source.includes('is-navigation'), false)
+  assert.equal(source.includes('navigationOpen'), false)
+  assert.ok(source.includes('if (!cancelled) setHighlight(null)'))
+  assert.ok(source.includes('key: `sf-highlight-${highlight.seq}-${highlight.occurrenceIndex}-${index}`'))
 })
