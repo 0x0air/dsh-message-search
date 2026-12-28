@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "会话寻迹",
+    "title": "会话寻迹（dsh-message-search）",
     "description": "在 DeepSeek Harness 中搜索会话名和消息文字，定位到具体会话和原句。可按角色、时间、工作区筛选，搜索只读，数据不离开本机。"
   }
 }

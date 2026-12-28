@@ -8,7 +8,7 @@
 
 **简体中文** · [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-1.1.0-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-finder/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-3b82f6?style=flat-square)](https://www.deepseek.com/harness/)
 
 [安装](#安装) · [使用](#使用) · [设置](#设置) · [数据与隐私](#数据与隐私) · [已知限制](#已知限制) · [开发](#开发)
@@ -33,16 +33,16 @@
 需要 DeepSeek Harness 桌面版，或带插件管理的 Web 版。
 
 1. 打开 **插件** 页，点击 **添加插件**。
-2. 填写仓库地址：`https://github.com/0x0air/dsh-finder`
+2. 填写仓库地址：`https://github.com/0x0air/dsh-message-search`
 3. 点击 **安装**，安装完成后点击 **立即启用**。
 
 也可填写本地目录的绝对路径。命令行安装：
 
 ```bash
 # 桌面版
-dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
+dsh plugin --profile desktop add https://github.com/0x0air/dsh-message-search
 # Web 版
-dsh plugin --profile web add https://github.com/0x0air/dsh-finder
+dsh plugin --profile web add https://github.com/0x0air/dsh-message-search
 ```
 
 没有额外依赖。更新时在插件页卸载后重新安装即可。

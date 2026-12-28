@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/session-finder',
+  id: 'dsh-message-search',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -2474,7 +2474,7 @@ window.__ModuleLoader__.load({
     function SessionFinderPluginSettings({
       subject, soundStore, customSoundStore, player, searchEntryStore, t,
     }) {
-      if (subject?.kind !== 'bundle' || subject.pkg?.name !== '@local/session-finder') return null
+      if (subject?.kind !== 'bundle' || subject.pkg?.name !== 'dsh-message-search') return null
       return h('div', { className: 'sf-plugin-settings' },
         h(SoundSettingsRow, {
           soundStore, customSoundStore, player, t, allowImport: true,

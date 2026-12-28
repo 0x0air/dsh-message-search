@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Session Finder",
+    "title": "Session Finder (dsh-message-search)",
     "description": "Search session names and message text in DeepSeek Harness, then jump to the exact message. Filter by role, time, or workspace; search is read-only and data stays on this machine."
   }
 }

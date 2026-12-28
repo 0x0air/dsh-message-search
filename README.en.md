@@ -8,7 +8,7 @@ Search session names and message text in DeepSeek Harness. Click a result to jum
 
 [简体中文](README.md) · **English**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-finder/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-3b82f6?style=flat-square)](https://www.deepseek.com/harness/)
 
 [Install](#install) · [Usage](#usage) · [Settings](#settings) · [Privacy](#privacy) · [Limitations](#limitations) · [Development](#development)
@@ -33,16 +33,16 @@ Search session names and message text in DeepSeek Harness. Click a result to jum
 Requires DeepSeek Harness for desktop, or a Web build with plugin management.
 
 1. Open the **Plugins** page and click **Add plugin**.
-2. Enter the repository URL: `https://github.com/0x0air/dsh-finder`
+2. Enter the repository URL: `https://github.com/0x0air/dsh-message-search`
 3. Click **Install**, then **Enable now**.
 
 You can also enter an absolute path to a local directory. To install from the command line:
 
 ```bash
 # Desktop
-dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
+dsh plugin --profile desktop add https://github.com/0x0air/dsh-message-search
 # Web
-dsh plugin --profile web add https://github.com/0x0air/dsh-finder
+dsh plugin --profile web add https://github.com/0x0air/dsh-message-search
 ```
 
 No extra dependencies. To update, uninstall the plugin from the Plugins page and install it again.
