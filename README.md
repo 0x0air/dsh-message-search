@@ -30,7 +30,7 @@
 
 ## 安装
 
-需要 DeepSeek Harness 桌面版。
+需要 DeepSeek Harness 桌面版，或带插件管理的 Web 版。
 
 1. 打开 **插件** 页，点击 **添加插件**。
 2. 填写仓库地址：`https://github.com/0x0air/dsh-finder`
@@ -39,14 +39,17 @@
 也可填写本地目录的绝对路径。命令行安装：
 
 ```bash
+# 桌面版
 dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
+# Web 版
+dsh plugin --profile web add https://github.com/0x0air/dsh-finder
 ```
 
 没有额外依赖。更新时在插件页卸载后重新安装即可。
 
 ## 使用
 
-全局搜索使用 `Ctrl/Cmd+Shift+F`，也可点击侧边栏底部的 **搜索会话**。如需只搜索当前会话，点击会话标题右侧的搜索图标。
+全局搜索在桌面端使用 `Ctrl/Cmd+Shift+F`，Web 端使用 `Ctrl/Cmd+Alt+F`。也可点击侧边栏底部的 **搜索会话**。如需只搜索当前会话，点击会话标题右侧的搜索图标。
 
 可在搜索框内切换 **全部会话** 和 **当前会话**。输入时即显示结果，`↑` / `↓` 选择结果，`Enter` 定位，`Esc` 关闭。
 
@@ -76,11 +79,11 @@ dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
 
 | 操作 | 按键 |
 | --- | --- |
-| 全局搜索 | `Ctrl/Cmd+Shift+F` |
+| 全局搜索 | 桌面端 `Ctrl/Cmd+Shift+F`，Web 端 `Ctrl/Cmd+Alt+F` |
 | 上一处 / 下一处 | `Shift+F3` / `F3` |
 | 关闭搜索或导航 | `Esc` |
 
-可在 DSH 的 **键盘快捷键** 设置中修改全局搜索快捷键。`Ctrl/Cmd+F` 未被占用。
+可在 DSH 的 **键盘快捷键** 设置中修改全局搜索快捷键。`Ctrl/Cmd+F` 未被占用。Web 的 Linux 环境没有默认绑定，可在该设置中自行指定。
 
 ## 设置
 
@@ -103,7 +106,7 @@ dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
 
 - 如果命中消息位于被折叠的继承历史中，定位可能失败。先展开继承历史再重试。
 - 某个会话无法读取时，全局搜索会跳过该会话并在状态栏提示。搜索当前会话则直接报错。
-- 任务栏未读红点尚未实现。DSH 侧边栏自身的未读提醒仍可使用。
+- 桌面端任务栏未读红点尚未实现。DSH 侧边栏自身的未读提醒仍可使用。
 - 打开「工具输出」「思考过程」「附件文件名」后，结果可能包含敏感内容。这三个开关默认关闭。
 - 目前仅在 DSH 0.4.0-rc.1 和 0.3.0-rc.5 上验证过。
 

@@ -30,7 +30,7 @@ Search session names and message text in DeepSeek Harness. Click a result to jum
 
 ## Install
 
-Requires DeepSeek Harness for desktop.
+Requires DeepSeek Harness for desktop, or a Web build with plugin management.
 
 1. Open the **Plugins** page and click **Add plugin**.
 2. Enter the repository URL: `https://github.com/0x0air/dsh-finder`
@@ -39,14 +39,17 @@ Requires DeepSeek Harness for desktop.
 You can also enter an absolute path to a local directory. To install from the command line:
 
 ```bash
+# Desktop
 dsh plugin --profile desktop add https://github.com/0x0air/dsh-finder
+# Web
+dsh plugin --profile web add https://github.com/0x0air/dsh-finder
 ```
 
 No extra dependencies. To update, uninstall the plugin from the Plugins page and install it again.
 
 ## Usage
 
-Use `Ctrl/Cmd+Shift+F` for global search, or click **Search sessions** at the bottom of the sidebar. To search the current session only, click the search icon to the right of the session header.
+Use `Ctrl/Cmd+Shift+F` for global search on desktop, or `Ctrl/Cmd+Alt+F` on web. You can also click **Search sessions** at the bottom of the sidebar. To search the current session only, click the search icon to the right of the session header.
 
 Switch between **All sessions** and **This session** in the search box. Results appear as you type: use `↑` / `↓` to select a result, `Enter` to locate it, and `Esc` to close.
 
@@ -76,11 +79,11 @@ Clicking a result opens its session, scrolls to the match, and highlights it. Wh
 
 | Action | Keys |
 | --- | --- |
-| Global search | `Ctrl/Cmd+Shift+F` |
+| Global search | `Ctrl/Cmd+Shift+F` on desktop, `Ctrl/Cmd+Alt+F` on web |
 | Previous / next match | `Shift+F3` / `F3` |
 | Close search or navigation | `Esc` |
 
-You can change the global search shortcut in DSH's **Keyboard shortcuts** settings. `Ctrl/Cmd+F` is not used.
+You can change the global search shortcut in DSH's **Keyboard shortcuts** settings. `Ctrl/Cmd+F` is not used. Web on Linux has no default binding; assign one in those settings.
 
 ## Settings
 
@@ -103,7 +106,7 @@ The cache is at `$DSH_HOME/storages/session-finder/index-v2.json` (by default `~
 
 - If a matching message is in collapsed inherited history, locating may fail. Expand the inherited history and try again.
 - If a session cannot be read, global search skips it and shows a status line notice. Searching the current session reports the error directly.
-- The taskbar unread dot is not implemented yet. DSH's own sidebar unread reminder still works.
+- The desktop taskbar unread dot is not implemented yet. DSH's own sidebar unread reminder still works.
 - With Tool output, Thinking, or Attachment names enabled, results may contain sensitive content. These three switches are off by default.
 - Verified only on DSH 0.4.0-rc.1 and 0.3.0-rc.5.
 
