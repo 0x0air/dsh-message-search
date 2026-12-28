@@ -132,5 +132,4 @@ node --test tests/
 
 ## 许可证
 
-<!-- TODO: 选定许可证并添加 LICENSE 文件后，把这一节改写成正式说明 -->
-尚未选择许可证。
+本项目采用 Apache License 2.0 许可，详见 [LICENSE](LICENSE)。

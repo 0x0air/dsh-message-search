@@ -132,5 +132,4 @@ For bugs or suggestions, open an issue. Before submitting a PR, run `node --test
 
 ## License
 
-<!-- TODO: replace this section after choosing a license and adding a LICENSE file -->
-No license has been chosen yet.
+This project is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
