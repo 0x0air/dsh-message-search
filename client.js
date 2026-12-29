@@ -1389,50 +1389,56 @@ window.__ModuleLoader__.load({
       let context = null
       let output = null
       const customBuffers = new Map()
-      let activePlayback = null
-      let playingId = null
-      let playGeneration = 0
-      let endTimer = null
+      // Completion sounds and previews may overlap; stop only the playback the user targets.
+      const activePlaybacks = new Map()
+      const stopVersions = new Map()
+      let stopEpoch = 0
+      let nextPlaybackId = 1
+      let playingSnapshot = []
       const listeners = new Set()
       const notify = () => {
         for (const listener of [...listeners]) listener()
       }
-      const setPlaying = (id) => {
-        if (playingId === id) return
-        playingId = id
+      const refreshPlaying = () => {
+        const ids = [...new Set([...activePlaybacks.values()].map(playback => playback.id))]
+        if (ids.length === playingSnapshot.length
+          && ids.every((id, index) => id === playingSnapshot[index])) return
+        playingSnapshot = ids
         notify()
       }
-      const clearEndTimer = () => {
-        if (endTimer === null) return
-        clearTimeout(endTimer)
-        endTimer = null
+      const stopVersion = id => stopVersions.get(id) ?? 0
+      const bumpStopVersion = id => {
+        stopVersions.set(id, stopVersion(id) + 1)
       }
-      const stopPlayback = (notifyListeners = true) => {
-        playGeneration += 1
-        clearEndTimer()
-        const playback = activePlayback
-        activePlayback = null
-        if (playback !== null) {
-          try { playback.source?.stop?.() } catch {}
-          try { playback.gain.gain.setValueAtTime(0, playback.ctx.currentTime) } catch {}
-          try { playback.gain.disconnect?.() } catch {}
+      const clearPlayback = (playback, notifyChange = true) => {
+        if (activePlaybacks.get(playback.token) !== playback) return
+        activePlaybacks.delete(playback.token)
+        try { playback.source?.stop?.() } catch {}
+        try { playback.gain.gain.setValueAtTime(0, playback.ctx.currentTime) } catch {}
+        try { playback.gain.disconnect?.() } catch {}
+        if (notifyChange) refreshPlaying()
+      }
+      const stop = (id) => {
+        if (id === undefined) {
+          stopEpoch += 1
+          for (const playback of [...activePlaybacks.values()]) clearPlayback(playback, false)
+        } else {
+          bumpStopVersion(id)
+          for (const playback of [...activePlaybacks.values()]) {
+            if (playback.id === id) clearPlayback(playback, false)
+          }
         }
-        if (notifyListeners) setPlaying(null)
+        refreshPlaying()
       }
-      const beginPlayback = (ctx, out, id, duration) => {
-        stopPlayback(false)
-        const generation = playGeneration
+      const beginPlayback = (ctx, out, id) => {
+        const token = nextPlaybackId++
         const gain = ctx.createGain()
         gain.gain.value = 1
         gain.connect(out)
-        activePlayback = { ctx, gain, source: null, generation }
-        setPlaying(id)
-        endTimer = setTimeout(() => {
-          endTimer = null
-          if (activePlayback?.generation === generation) stopPlayback(true)
-        }, Math.max(120, Math.round(duration * 1000) + 60))
-        endTimer?.unref?.()
-        return { gain, generation }
+        const playback = { token, id, ctx, gain, source: null }
+        activePlaybacks.set(token, playback)
+        refreshPlaying()
+        return playback
       }
       const presets = {
         chime(ctx, out, start) {
@@ -1454,7 +1460,6 @@ window.__ModuleLoader__.load({
           tone(ctx, out, 880, start + 0.15, 0.14, 'triangle', 0.14)
         },
       }
-      const presetDurations = { chime: 0.55, bell: 0.78, soft: 0.85, pulse: 0.32 }
       const ensure = () => {
         if (context !== null) {
           if (context.state === 'suspended') void context.resume().catch(() => {})
@@ -1474,19 +1479,19 @@ window.__ModuleLoader__.load({
         if (preset) preset(ctx, out, ctx.currentTime + 0.01)
       }
       const playPreset = (ctx, out, id) => {
-        const playback = beginPlayback(ctx, out, id, presetDurations[id] ?? 0.6)
-        playNow(ctx, playback.gain, id)
+        playNow(ctx, out, id)
       }
       const playCustom = async (id) => {
         const audio = ensure()
         if (audio === null) return
-        stopPlayback(true)
-        const generation = playGeneration
+        const epoch = stopEpoch
+        const version = stopVersion(id)
+        const canceled = () => epoch !== stopEpoch || version !== stopVersion(id)
         if (customSoundStore.getSnapshot().status === 'loading') await customSoundStore.load()
         const sounds = customSoundStore.getSnapshot().sounds ?? []
         const soundId = customSoundId(id)
         const record = soundId === null ? sounds[0] : sounds.find(sound => sound.id === soundId)
-        if (generation !== playGeneration) return
+        if (canceled()) return
         if (!record?.blob) {
           playPreset(audio.ctx, audio.out, DEFAULT_SOUND)
           return
@@ -1502,17 +1507,18 @@ window.__ModuleLoader__.load({
             customBuffers.set(record.blob, entry)
           }
           const buffer = await entry.promise
-          if (!buffer || generation !== playGeneration) return
+          if (!buffer || canceled()) return
           if (audio.ctx.state === 'suspended') await audio.ctx.resume().catch(() => {})
-          if (generation !== playGeneration) return
-          const playback = beginPlayback(audio.ctx, audio.out, id, buffer.duration || 0.6)
+          if (canceled()) return
+          const playback = beginPlayback(audio.ctx, audio.out, id)
           const source = audio.ctx.createBufferSource()
           source.buffer = buffer
           source.connect(playback.gain)
           playback.source = source
+          source.onended = () => { clearPlayback(playback) }
           source.start()
         } catch (error) {
-          if (generation !== playGeneration) return
+          if (canceled()) return
           customBuffers.delete(record.blob)
           console.warn('[session-finder] could not play custom sound:', error)
           playPreset(audio.ctx, audio.out, DEFAULT_SOUND)
@@ -1520,7 +1526,7 @@ window.__ModuleLoader__.load({
       }
       const play = (id) => {
         if (id === 'off') {
-          stopPlayback(true)
+          stop()
           return
         }
         if (isCustomSoundValue(id)) {
@@ -1529,10 +1535,11 @@ window.__ModuleLoader__.load({
         }
         const audio = ensure()
         if (audio === null) return
-        stopPlayback(true)
-        const generation = playGeneration
+        const epoch = stopEpoch
+        const version = stopVersion(id)
+        const canceled = () => epoch !== stopEpoch || version !== stopVersion(id)
         const start = () => {
-          if (generation !== playGeneration) return
+          if (canceled()) return
           playPreset(audio.ctx, audio.out, id)
         }
         if (audio.ctx.state === 'suspended') {
@@ -1544,8 +1551,8 @@ window.__ModuleLoader__.load({
       return {
         unlock() { ensure() },
         play,
-        stop() { stopPlayback(true) },
-        getSnapshot: () => playingId,
+        stop,
+        getSnapshot: () => playingSnapshot,
         subscribe(listener) {
           listeners.add(listener)
           return () => { listeners.delete(listener) }
@@ -2099,6 +2106,7 @@ window.__ModuleLoader__.load({
     function CustomSoundManager({ soundStore, customSoundStore, player, selectedValue, t }) {
       const customState = useSyncExternalStore(customSoundStore.subscribe, customSoundStore.getSnapshot)
       const playing = useSyncExternalStore(player.subscribe, player.getSnapshot)
+      const playingIds = Array.isArray(playing) ? playing : []
       const [open, setOpen] = useState(false)
       const [editingId, setEditingId] = useState(null)
       const [drafts, setDrafts] = useState({})
@@ -2162,7 +2170,9 @@ window.__ModuleLoader__.load({
 
       const removeSound = async (sound) => {
         if (busyId !== null) return
-        if (player.getSnapshot?.() === customSoundValue(sound.id)) player.stop?.()
+        if ((player.getSnapshot?.() ?? []).includes(customSoundValue(sound.id))) {
+          player.stop?.(customSoundValue(sound.id))
+        }
         setBusyId(sound.id)
         setMessage(null)
         try {
@@ -2197,7 +2207,7 @@ window.__ModuleLoader__.load({
               formatCustomSoundSize(sound.size),
             ].filter(Boolean).join(' · ')
             const editing = editingId === sound.id
-            const previewing = playing === customSoundValue(sound.id)
+            const previewing = playingIds.includes(customSoundValue(sound.id))
             const inputProps = {
               value: name,
               autoFocus: true,
@@ -2251,7 +2261,7 @@ window.__ModuleLoader__.load({
                 disabled: busyId === sound.id,
                 icon: h(previewing ? stopGlyph : playGlyph, { size: 14 }),
                 onClick: () => {
-                  if (previewing) player.stop?.()
+                  if (previewing) player.stop?.(customSoundValue(sound.id))
                   else player.play(customSoundValue(sound.id))
                 },
               }),

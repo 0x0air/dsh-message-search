@@ -8,7 +8,7 @@
 
 **简体中文** · [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-1.1.0-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
+[![Version](https://img.shields.io/badge/version-1.1.1-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-3b82f6?style=flat-square)](https://www.deepseek.com/harness/)
 
 [安装](#安装) · [使用](#使用) · [设置](#设置) · [数据与隐私](#数据与隐私) · [已知限制](#已知限制) · [开发](#开发)

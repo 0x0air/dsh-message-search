@@ -1,6 +1,6 @@
 {
   "name": "dsh-message-search",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Search message text across DeepSeek Harness sessions and jump to the exact message.",
   "license": "Apache-2.0",
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "cordis-plugin"],

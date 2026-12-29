@@ -367,14 +367,24 @@ test('custom sound decoding enforces the duration limit', async () => {
 test('custom sound player decodes and plays the stored sound', async () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   let started = 0
+  const sources = []
   class FakeAudioContext {
     constructor() {
       this.state = 'running'
       this.currentTime = 0
     }
-    createGain() { return { gain: { value: 0 }, connect() {} } }
+    createGain() {
+      return { gain: { value: 0, setValueAtTime() {} }, connect() {}, disconnect() {} }
+    }
     createBufferSource() {
-      return { buffer: null, connect() {}, start() { started += 1 } }
+      const source = {
+        buffer: null,
+        connect() {},
+        start() { source.started = true; started += 1 },
+        stop() { source.stopped = true },
+      }
+      sources.push(source)
+      return source
     }
     async decodeAudioData() { return { duration: 0.5 } }
   }
@@ -387,25 +397,45 @@ test('custom sound player decodes and plays the stored sound', async () => {
     const customSoundStore = {
       getSnapshot: () => ({
         status: 'ready',
-        sounds: [{
-          id: 'tone',
-          blob: new Blob(['audio'], { type: 'audio/wav' }),
-          name: 'tone.wav',
-          size: 5,
-          duration: 0.5,
-          type: 'audio/wav',
-        }],
+        sounds: [
+          {
+            id: 'tone',
+            blob: new Blob(['audio'], { type: 'audio/wav' }),
+            name: 'tone.wav',
+            size: 5,
+            duration: 0.5,
+            type: 'audio/wav',
+          },
+          {
+            id: 'second',
+            blob: new Blob(['second'], { type: 'audio/wav' }),
+            name: 'second.wav',
+            size: 6,
+            duration: 0.5,
+            type: 'audio/wav',
+          },
+        ],
       }),
       load: async () => {},
     }
     const player = helpers.createSoundPlayer(customSoundStore)
-    assert.equal(player.getSnapshot(), null)
+    assert.deepEqual(player.getSnapshot(), [])
     player.play('custom:tone')
     await new Promise(resolve => setTimeout(resolve, 20))
-    assert.equal(started, 1)
-    assert.equal(player.getSnapshot(), 'custom:tone')
+    player.play('custom:second')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(started, 2)
+    assert.deepEqual(player.getSnapshot(), ['custom:tone', 'custom:second'])
+    assert.equal(sources[0].stopped, undefined)
+    assert.equal(sources[1].stopped, undefined)
+    sources[0].onended?.()
+    assert.deepEqual(player.getSnapshot(), ['custom:second'])
+    player.stop('custom:tone')
+    assert.equal(sources[0].stopped, true)
+    assert.equal(sources[1].stopped, undefined)
+    assert.deepEqual(player.getSnapshot(), ['custom:second'])
     player.stop()
-    assert.equal(player.getSnapshot(), null)
+    assert.deepEqual(player.getSnapshot(), [])
   } finally {
     if (previousWindow === undefined) delete globalThis.window
     else Object.defineProperty(globalThis, 'window', previousWindow)
@@ -425,6 +455,8 @@ test('custom sound manager uses native input, button, and icon primitives', () =
   assert.match(source, /multiple: true/)
   assert.match(source, /\.sf-custom-sound-name \{.*text-overflow:ellipsis; white-space:nowrap;/)
   assert.match(source, /grid-template-areas:"name edit play delete" "meta meta meta meta"/)
+  assert.ok(source.includes('source.onended = () => { clearPlayback(playback) }'))
+  assert.equal(source.includes('presetDurations'), false)
 })
 
 test('reads the active locale snapshot and normalizes highlight ranges with NFKC', () => {
