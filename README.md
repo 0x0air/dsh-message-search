@@ -32,17 +32,21 @@
 
 需要 DeepSeek Harness 桌面版，或带插件管理的 Web 版。
 
-1. 打开 **插件** 页，点击 **添加插件**。
-2. 填写仓库地址：`https://github.com/0x0air/dsh-message-search`
-3. 点击 **安装**，安装完成后点击 **立即启用**。
+插件已发布到 npm。打开 **插件** 页，点击 **添加插件**，直接输入包名：
 
-也可填写本地目录的绝对路径。命令行安装：
+```text
+dsh-message-search
+```
+
+点击 **安装**，安装完成后点击 **立即启用**。
+
+也可以在「添加插件」中填写仓库地址 `https://github.com/0x0air/dsh-message-search`，或本地目录的绝对路径。命令行安装：
 
 ```bash
 # 桌面版
-dsh plugin --profile desktop add https://github.com/0x0air/dsh-message-search
+dsh plugin --profile desktop add dsh-message-search
 # Web 版
-dsh plugin --profile web add https://github.com/0x0air/dsh-message-search
+dsh plugin --profile web add dsh-message-search
 ```
 
 没有额外依赖。更新时在插件页卸载后重新安装即可。

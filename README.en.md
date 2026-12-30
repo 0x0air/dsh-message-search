@@ -32,17 +32,21 @@ Search session names and message text in DeepSeek Harness. Click a result to jum
 
 Requires DeepSeek Harness for desktop, or a Web build with plugin management.
 
-1. Open the **Plugins** page and click **Add plugin**.
-2. Enter the repository URL: `https://github.com/0x0air/dsh-message-search`
-3. Click **Install**, then **Enable now**.
+The plugin is published on npm. Open the **Plugins** page, click **Add plugin**, and enter the package name:
 
-You can also enter an absolute path to a local directory. To install from the command line:
+```text
+dsh-message-search
+```
+
+Click **Install**, then **Enable now**.
+
+You can also enter the repository URL `https://github.com/0x0air/dsh-message-search` or an absolute path to a local directory in **Add plugin**. To install from the command line:
 
 ```bash
 # Desktop
-dsh plugin --profile desktop add https://github.com/0x0air/dsh-message-search
+dsh plugin --profile desktop add dsh-message-search
 # Web
-dsh plugin --profile web add https://github.com/0x0air/dsh-message-search
+dsh plugin --profile web add dsh-message-search
 ```
 
 No extra dependencies. To update, uninstall the plugin from the Plugins page and install it again.
