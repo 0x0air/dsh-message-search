@@ -8,7 +8,7 @@ Search session names and message text in DeepSeek Harness. Click a result to jum
 
 [简体中文](README.md) · **English**
 
-[![Version](https://img.shields.io/badge/version-1.1.1-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
+[![Version](https://img.shields.io/badge/version-1.1.2-3b82f6?style=flat-square)](https://github.com/0x0air/dsh-message-search/releases)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-3b82f6?style=flat-square)](https://www.deepseek.com/harness/)
 
 [Install](#install) · [Usage](#usage) · [Settings](#settings) · [Privacy](#privacy) · [Limitations](#limitations) · [Development](#development)
